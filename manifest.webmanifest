@@ -1,0 +1,14 @@
+{
+  "name": "家庭数字尋屋 · Family Hub Pro",
+  "short_name": "Family Hub",
+  "description": "孩子练琴口算、家庭待办旅行、家长资讯与保险箱的家庭小站",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fff7ec",
+  "theme_color": "#fff7ec",
+  "icons": [
+    { "src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

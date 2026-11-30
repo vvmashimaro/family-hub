@@ -1,0 +1,280 @@
+'use strict';
+
+function requireParent() {
+  if (isParent()) return true;
+  toast('只有爸爸妈妈可以操作', 'err');
+  return false;
+}
+
+/* ================= 资讯 ================= */
+function setNewsChannel(c) {
+  state.ui.newsChannel = NEWS_CHANNELS.some((x) => x.key === c) ? c : 'all';
+  save(); render();
+}
+function newsToggle(listName, id) {
+  const list = state.parents[listName];
+  const i = list.indexOf(id);
+  if (i >= 0) list.splice(i, 1); else list.push(id);
+  save(); render();
+}
+function viewNews() {
+  const ch = state.ui.newsChannel;
+  const P = state.parents;
+  const items = DAILY_NEWS.filter((n) => ch === 'all' || n.channel === ch);
+  const chName = (k) => (NEWS_CHANNELS.find((c) => c.key === k) || {}).name;
+  return `
+  <div class="pill-tabs no-scrollbar">
+    ${NEWS_CHANNELS.map((c) => `<button class="${ch === c.key ? 'on' : ''}" onclick="setNewsChannel('${c.key}')">${c.name} <span class="tiny">${c.key === 'all' ? DAILY_NEWS.length : DAILY_NEWS.filter((n) => n.channel === c.key).length}</span></button>`).join('')}
+  </div>
+  <div class="card">
+    <div class="card-title"><h3>📰 今日资讯 · ${fmtDate(Date.now())}</h3><span class="tiny">已读 ${P.newsRead.length}/${DAILY_NEWS.length}</span></div>
+    ${items.length ? items.map((n) => {
+      const read = P.newsRead.includes(n.id);
+      const star = P.newsStarred.includes(n.id);
+      return `<div class="news-item" style="${read ? 'opacity:.6' : ''}">
+        <div class="row between"><span class="chip ${n.channel === 'agent' ? 'blue' : n.channel === 'business' ? '' : n.channel === 'opensource' ? 'green' : 'gray'}">${chName(n.channel)}</span><span class="tiny">${esc(n.source)} · ${n.mins} 分钟读完</span></div>
+        <h4>${esc(n.title)}</h4>
+        <p class="small muted" style="margin:0">${esc(n.summary)}</p>
+        <div class="row mt" style="margin-top:8px"><button class="btn sm" onclick="newsToggle('newsRead', '${n.id}')">${read ? '↩ 标为未读' : '✓ 已读'}</button><button class="btn sm ${star ? 'primary' : ''}" onclick="newsToggle('newsStarred', '${n.id}')">${star ? '★ 已收藏' : '☆ 收藏'}</button></div>
+      </div>`;
+    }).join('') : '<div class="empty">这个频道今天没有内容</div>'}
+  </div>
+  <p class="tiny center">示例资讯：内容为演示用的虚构摘要，可在 <code>assets/data.js</code> 的 DAILY_NEWS 中替换为你自己的订阅源。</p>`;
+}
+
+/* ================= 创业笔记 ================= */
+function setStartupSection(s) { state.ui.startupSection = s; save(); render(); }
+function noteAdd() {
+  const text = val('note-text');
+  if (!text) return;
+  state.parents.startup.notes.unshift({ id: uid('n'), text, at: Date.now(), by: session.userId });
+  save(); render();
+}
+function noteDel(id) {
+  if (!confirm('删除这条笔记？')) return;
+  const s = state.parents.startup;
+  s.notes = s.notes.filter((x) => x.id !== id);
+  save(); render();
+}
+function ledgerAdd() {
+  const amount = parseFloat(val('lg-amount'));
+  if (!(amount > 0)) { toast('请输入正确的金额'); return; }
+  state.parents.startup.ledger.unshift({ id: uid('l'), type: val('lg-type') === 'in' ? 'in' : 'out', amount: Math.round(amount * 100) / 100, cat: val('lg-cat') || '其他', note: val('lg-note'), date: val('lg-date') || todayStr() });
+  save(); render();
+}
+function ledgerDel(id) {
+  if (!confirm('删除这笔记录？')) return;
+  const s = state.parents.startup;
+  s.ledger = s.ledger.filter((x) => x.id !== id);
+  save(); render();
+}
+function bookmarkAdd() {
+  const title = val('bm-title');
+  const url = val('bm-url');
+  if (!title || !safeUrl(url)) { toast('请填写标题和以 https:// 开头的链接'); return; }
+  state.parents.startup.bookmarks.unshift({ id: uid('b'), title, url, note: val('bm-note') });
+  save(); render();
+}
+function bookmarkDel(id) {
+  const s = state.parents.startup;
+  s.bookmarks = s.bookmarks.filter((x) => x.id !== id);
+  save(); render();
+}
+function viewStartup() {
+  const sec = state.ui.startupSection;
+  const S = state.parents.startup;
+  const inc = S.ledger.filter((l) => l.type === 'in').reduce((a, l) => a + l.amount, 0);
+  const out = S.ledger.filter((l) => l.type === 'out').reduce((a, l) => a + l.amount, 0);
+  const tabs = [['notes', '📝 笔记'], ['ledger', '💰 账本'], ['bookmarks', '🔖 收藏']];
+  let body = '';
+  if (sec === 'ledger') {
+    const ledger = S.ledger.slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    body = `
+    <div class="grid-3">
+      <div class="card center"><div class="tiny">收入</div><b style="color:var(--green)">${money(inc)}</b></div>
+      <div class="card center"><div class="tiny">支出</div><b style="color:var(--red)">${money(out)}</b></div>
+      <div class="card center"><div class="tiny">结余</div><b>${money(inc - out)}</b></div>
+    </div>
+    <div class="card mt">
+      <div class="grid-2">
+        <div class="row"><select id="lg-type" class="input" style="width:auto"><option value="out">支出</option><option value="in">收入</option></select><input id="lg-amount" class="input" type="number" inputmode="decimal" min="0" step="0.01" placeholder="金额"></div>
+        <div class="row"><input id="lg-cat" class="input" placeholder="分类，如：物料"><input id="lg-date" class="input" type="date" value="${todayStr()}"></div>
+      </div>
+      <div class="row mt"><input id="lg-note" class="input" placeholder="备注" onkeydown="if(event.key==='Enter')ledgerAdd()"><button class="btn primary" onclick="ledgerAdd()">记一笔</button></div>
+    </div>
+    <div class="card mt">${ledger.length ? `<ul class="list">${ledger.map((l) => `<li><span class="chip ${l.type === 'in' ? 'green' : 'red'}">${l.type === 'in' ? '收' : '支'}</span><div class="grow"><b>${esc(l.cat)}</b> <span class="small muted">${esc(l.note)}</span><div class="tiny">${esc(l.date)}</div></div><b class="mono" style="color:${l.type === 'in' ? 'var(--green)' : 'var(--red)'}">${l.type === 'in' ? '+' : '−'}${money(l.amount)}</b><button class="icon-btn" aria-label="删除" onclick="ledgerDel('${l.id}')">✕</button></li>`).join('')}</ul>` : '<div class="empty">还没有记账</div>'}</div>`;
+  } else if (sec === 'bookmarks') {
+    body = `
+    <div class="card">
+      <div class="grid-2"><input id="bm-title" class="input" placeholder="标题"><input id="bm-url" class="input" placeholder="https://"></div>
+      <div class="row mt"><input id="bm-note" class="input" placeholder="备注（可选）" onkeydown="if(event.key==='Enter')bookmarkAdd()"><button class="btn primary" onclick="bookmarkAdd()">收藏</button></div>
+    </div>
+    <div class="card mt">${S.bookmarks.length ? `<ul class="list">${S.bookmarks.map((b) => `<li><span style="font-size:22px">🔖</span><div class="grow"><a href="${esc(safeUrl(b.url))}" target="_blank" rel="noopener noreferrer"><b>${esc(b.title)}</b></a><div class="tiny" style="word-break:break-all">${esc(b.url)}${b.note ? ' · ' + esc(b.note) : ''}</div></div><button class="icon-btn" aria-label="删除" onclick="bookmarkDel('${b.id}')">✕</button></li>`).join('')}</ul>` : '<div class="empty">还没有收藏</div>'}</div>`;
+  } else {
+    body = `
+    <div class="card"><textarea id="note-text" class="input" placeholder="灵感、待验证的想法、本周目标…"></textarea><div class="row mt" style="justify-content:flex-end"><button class="btn primary" onclick="noteAdd()">保存笔记</button></div></div>
+    <div class="mt">${S.notes.length ? S.notes.map((n) => `<div class="card mb"><div style="white-space:pre-wrap">${esc(n.text)}</div><div class="row between mt"><span class="tiny">${esc(userName(n.by))} · ${fmtDateTime(n.at)}</span><button class="btn sm ghost" onclick="noteDel('${n.id}')">删除</button></div></div>`).join('') : '<div class="card empty">还没有笔记</div>'}</div>`;
+  }
+  return `
+  <div class="hero"><div class="small" style="opacity:.85">🚀 妈妈的创业小本本</div><h2>${S.notes.length} 条笔记 · 结余 ${money(inc - out)}</h2></div>
+  <div class="pill-tabs no-scrollbar mt">${tabs.map(([k, n]) => `<button class="${sec === k ? 'on' : ''}" onclick="setStartupSection('${k}')">${n}</button>`).join('')}</div>
+  ${body}`;
+}
+
+/* ================= 孩子管理 ================= */
+function parentPoints(kidId, delta) {
+  if (!requireParent()) return;
+  const reason = val('pr-' + kidId) || (delta > 0 ? '爸妈奖励' : '扣分');
+  addPoints(kidId, delta, reason);
+  save();
+  toast(`${USERS[kidId].name} ${delta > 0 ? '+' : ''}${delta} 积分`, 'ok');
+  render();
+}
+function parentPiggy(kidId, sign) {
+  if (!requireParent()) return;
+  const amount = parseFloat(val('pg-' + kidId));
+  if (!(amount > 0)) { toast('请输入金额'); return; }
+  const k = state.kids[kidId];
+  const a = Math.round(amount * 100) / 100;
+  if (sign < 0 && a > k.piggy.balance) { toast('存钱罐里没有这么多钱', 'err'); return; }
+  k.piggy.balance = Math.round((k.piggy.balance + sign * a) * 100) / 100;
+  k.piggy.logs.unshift({ id: uid('pg'), amount: sign * a, note: val('pgn-' + kidId) || (sign > 0 ? '存入' : '取出'), at: Date.now(), by: session.userId });
+  k.piggy.logs = k.piggy.logs.slice(0, 200);
+  save(); render();
+}
+function voucherDecide(id, ok) {
+  if (!requireParent()) return;
+  const v = state.vouchers.find((x) => x.id === id);
+  if (!v || v.status !== 'pending') return;
+  v.status = ok ? 'approved' : 'rejected';
+  v.decidedBy = session.userId;
+  v.decidedAt = Date.now();
+  if (!ok) addPoints(v.kidId, v.cost, `兑换未通过，退回：${v.name}`);
+  save();
+  toast(ok ? '已批准' : '已拒绝并退回积分', ok ? 'ok' : '');
+  render();
+}
+function shopItemAdd() {
+  if (!requireParent()) return;
+  const name = val('si-name');
+  const cost = parseInt(val('si-cost'), 10);
+  if (!name || !(cost > 0)) { toast('请填写奖励名称和积分'); return; }
+  state.shop.push({ id: uid('sh'), name, icon: val('si-icon') || '🎁', cost });
+  save(); render();
+}
+function shopItemDel(id) {
+  if (!requireParent() || !confirm('下架这个奖励？')) return;
+  state.shop = state.shop.filter((x) => x.id !== id);
+  save(); render();
+}
+function viewKidsAdmin() {
+  const pending = state.vouchers.filter((v) => v.status === 'pending');
+  const recent = state.vouchers.filter((v) => v.status !== 'pending').slice(0, 6);
+  return `
+  <div class="card">
+    <div class="card-title"><h3>🎟️ 待审批兑换券</h3><span class="chip ${pending.length ? 'red' : 'green'}">${pending.length} 张</span></div>
+    ${pending.length ? `<ul class="list">${pending.map((v) => voucherCard(v, true)).join('')}</ul>` : '<div class="empty">没有待审批的兑换</div>'}
+    ${recent.length ? `<details class="mt"><summary class="small muted">最近处理记录</summary><ul class="list">${recent.map((v) => voucherCard(v, false)).join('')}</ul></details>` : ''}
+  </div>
+  <div class="grid-2 mt">
+    ${KID_IDS.map((id) => {
+      const u = USERS[id];
+      const k = state.kids[id];
+      const lv = levelInfo(k.xp);
+      const today = k.practice.history[todayStr()] || 0;
+      return `<div class="card">
+        <div class="row"><span class="avatar sm" style="background:${u.color}">${u.avatar}</span><div class="grow"><b>${esc(u.name)}</b> <span class="tiny">${u.grade} 年级 · Lv${lv.level} ${lv.title}</span><div class="tiny">今日${esc(k.practice.instrument)} ${formatTime(today)} / ${k.practice.targetMin} 分钟</div></div><span class="points-badge">⭐ ${k.points}</span></div>
+        <h4 class="mt">积分</h4>
+        <input id="pr-${id}" class="input mt" placeholder="原因（如：主动收拾房间）">
+        <div class="row wrap-row mt">${[1, 5, 10].map((n) => `<button class="btn sm green" onclick="parentPoints('${id}', ${n})">+${n}</button>`).join('')}${[-5, -10].map((n) => `<button class="btn sm red" onclick="parentPoints('${id}', ${n})">${n}</button>`).join('')}</div>
+        <h4 class="mt">🐷 存钱罐 <span class="small muted">${money(k.piggy.balance)}</span></h4>
+        <div class="row mt"><input id="pg-${id}" class="input" type="number" inputmode="decimal" min="0" step="0.5" placeholder="金额" style="max-width:110px"><input id="pgn-${id}" class="input" placeholder="备注"></div>
+        <div class="row mt"><button class="btn sm green grow" onclick="parentPiggy('${id}', 1)">存入</button><button class="btn sm red grow" onclick="parentPiggy('${id}', -1)">取出</button></div>
+        <details class="mt"><summary class="small muted">积分记录（${k.pointLogs.length}）</summary>${logList(k.pointLogs.slice(0, 15), (l) => `${l.delta > 0 ? '+' : ''}${l.delta}`, (l) => l.reason)}</details>
+        <details><summary class="small muted">存钱罐记录（${k.piggy.logs.length}）</summary>${logList(k.piggy.logs.slice(0, 15), (l) => `${l.amount > 0 ? '+' : ''}${money(l.amount)}`, (l) => l.note)}</details>
+      </div>`;
+    }).join('')}
+  </div>
+  <div class="card mt">
+    <div class="card-title"><h3>🛍️ 奖励商店管理</h3></div>
+    <ul class="list">${state.shop.map((it) => `<li><span style="font-size:24px">${esc(it.icon)}</span><b class="grow">${esc(it.name)}</b><span class="chip">${it.cost} 积分</span><button class="icon-btn" aria-label="下架" onclick="shopItemDel('${it.id}')">✕</button></li>`).join('')}</ul>
+    <div class="row wrap-row mt"><input id="si-icon" class="input" style="width:70px" value="🎁" maxlength="4"><input id="si-name" class="input grow" style="min-width:150px" placeholder="奖励名称"><input id="si-cost" class="input" style="width:100px" type="number" min="1" placeholder="积分"><button class="btn primary" onclick="shopItemAdd()">上架</button></div>
+  </div>`;
+}
+
+/* ================= 家长保险箱 ================= */
+let vaultReveal = false;
+function vaultToggleReveal() { vaultReveal = !vaultReveal; render(); }
+function vaultCopy(text) {
+  if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => toast('已复制', 'ok'), () => toast('复制失败'));
+  else toast('当前浏览器不支持复制');
+}
+function vaultEdit() {
+  if (!requireParent()) return;
+  const V = state.parents.vault;
+  openModal(`${modalHead('✏️ 编辑保险箱')}
+  <p class="tiny">⚠️ 数据只是以明文存在本机浏览器里，请只填演示/占位信息。</p>
+  <div class="stack">
+    <h4>尺码</h4>
+    ${V.sizes.map((z) => `<div class="row"><b style="width:44px">${esc(z.who)}</b><input id="vz-top-${z.id}" class="input" value="${esc(z.top)}" placeholder="上衣"><input id="vz-bottom-${z.id}" class="input" value="${esc(z.bottom)}" placeholder="裤"><input id="vz-shoe-${z.id}" class="input" value="${esc(z.shoe)}" placeholder="鞋"></div>`).join('')}
+    <h4>网络</h4>
+    <div class="grid-2"><label class="field">名称<input id="v-ssid" class="input" value="${esc(V.network.ssid)}"></label><label class="field">密码<input id="v-pass" class="input" value="${esc(V.network.password)}"></label></div>
+    <h4>护照到期日</h4>
+    ${V.passports.map((p) => `<label class="field">${esc(p.who)}<input id="vp-${p.id}" type="date" class="input" value="${esc(p.expire)}"></label>`).join('')}
+    <h4>电话</h4>
+    <div class="grid-2"><input id="v-plabel" class="input" value="${esc(V.phone.label)}"><input id="v-phone" class="input" value="${esc(V.phone.number)}"></div>
+    <label class="field">备注<textarea id="v-memo" class="input">${esc(V.memo)}</textarea></label>
+    <button class="btn primary block" onclick="vaultSave()">保存</button>
+  </div>`);
+}
+function vaultSave() {
+  if (!requireParent()) return;
+  const V = state.parents.vault;
+  V.sizes.forEach((z) => { z.top = val('vz-top-' + z.id); z.bottom = val('vz-bottom-' + z.id); z.shoe = val('vz-shoe-' + z.id); });
+  V.network = { ssid: val('v-ssid'), password: val('v-pass') };
+  V.passports.forEach((p) => { p.expire = val('vp-' + p.id) || p.expire; });
+  V.phone = { label: val('v-plabel'), number: val('v-phone') };
+  V.memo = val('v-memo');
+  save(); closeModal(); render();
+  toast('已保存', 'ok');
+}
+function viewVault() {
+  if (!isParent()) return '<div class="empty">🔒 只有爸爸妈妈可以查看</div>';
+  const V = state.parents.vault;
+  const tripStart = state.public.trip.start;
+  return `
+  <div class="card" style="background:#fffaf0">
+    <div class="row between"><h3>🔐 家长保险箱</h3><button class="btn sm" onclick="vaultEdit()">✏️ 编辑</button></div>
+    <p class="tiny">只有爸爸妈妈登录后可见。这是演示版：内容为占位信息，存在本机浏览器里且<strong>没有加密</strong>。</p>
+  </div>
+  <div class="grid-2 mt">
+    <div class="card">
+      <div class="card-title"><h3>📏 全家尺码</h3></div>
+      <table style="width:100%;border-collapse:collapse;text-align:center">
+        <tr class="tiny"><th></th><th>上衣</th><th>裤子</th><th>鞋</th></tr>
+        ${V.sizes.map((z) => `<tr style="border-top:1px dashed var(--line)"><td style="padding:8px 0"><b>${esc(z.who)}</b></td><td>${esc(z.top)}</td><td>${esc(z.bottom)}</td><td>${esc(z.shoe)}</td></tr>`).join('')}
+      </table>
+    </div>
+    <div class="card">
+      <div class="card-title"><h3>📶 家庭网络（示例）</h3></div>
+      <dl class="kv">
+        <dt>名称</dt><dd>${esc(V.network.ssid)}</dd>
+        <dt>密码</dt><dd class="row"><span class="mono">${vaultReveal ? esc(V.network.password) : '••••••••••'}</span><button class="btn sm" onclick="vaultToggleReveal()">${vaultReveal ? '隐藏' : '显示'}</button><button class="btn sm" onclick="vaultCopy(state.parents.vault.network.password)">复制</button></dd>
+      </dl>
+      <div class="card-title mt"><h3>☎️ 常用电话</h3></div>
+      <dl class="kv"><dt>${esc(V.phone.label)}</dt><dd><a href="tel:${esc(V.phone.number.replace(/[^\d+]/g, ''))}">${esc(V.phone.number)}</a></dd></dl>
+    </div>
+    <div class="card">
+      <div class="card-title"><h3>🛂 护照提醒</h3></div>
+      <p class="tiny">许多国家（包括斯里兰卡）要求护照在入境时有效期 ≥ 6 个月。</p>
+      <ul class="list">${V.passports.map((p) => {
+        const d = daysUntil(p.expire);
+        const tripLeft = daysUntil(tripStart);
+        const validAtTrip = d !== null && tripLeft !== null ? d - Math.max(0, tripLeft) : d;
+        const warn = d !== null && (d < 0 || validAtTrip < 183);
+        return `<li style="flex-wrap:wrap"><b class="grow" style="white-space:nowrap">${esc(p.who)}</b><span class="small muted">${fmtFullDate(p.expire)}</span><span class="chip ${d !== null && d < 0 ? 'red' : warn ? 'red' : 'green'}">${d === null ? '未填' : d < 0 ? '已过期' : warn ? `⚠️ ${d} 天后到期，需续办` : `剩 ${d} 天`}</span></li>`;
+      }).join('')}</ul>
+    </div>
+    <div class="card"><div class="card-title"><h3>🗒️ 备注</h3></div><p style="white-space:pre-wrap;margin:0">${esc(V.memo) || '<span class="muted">无</span>'}</p></div>
+  </div>`;
+}
