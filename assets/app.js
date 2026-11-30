@@ -119,7 +119,7 @@ function renderShell() {
   <header class="topbar">
     <div class="wrap">
       <span class="avatar sm" style="background:${u.color}">${u.avatar}</span>
-      <div class="brand grow">${esc(u.name)}${u.nick ? ` · ${esc(u.nick)}` : ''}<small>家庭数字尋屋 · Family Hub Pro</small></div>
+      <div class="brand grow">${esc(u.name)}${u.nick ? ` · ${esc(u.nick)}` : ''}<small>家庭数字小屋 · Family Hub Pro</small></div>
       ${timerOn ? `<button class="chip green" style="border:none" onclick="go('practice')">⏱ <b id="tb-timer" class="mono">${formatTime(k.practice.todaySec)}</b></button>` : ''}
       ${k ? `<span class="points-badge">⭐ <span id="tb-points">${k.points}</span></span>` : ''}
       ${pending ? `<button class="chip red" style="border:none" onclick="go('kids')">🎟️ ${pending}</button>` : ''}

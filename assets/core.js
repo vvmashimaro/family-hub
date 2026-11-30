@@ -94,7 +94,14 @@ function fmtDateTime(ts) {
 }
 function fmtFullDate(s) {
   const d = parseLocal(s);
-  return d ? `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日` : '';
+  if (d) return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
+  const m = String(s || '').match(/^(\d{4})-(\d{2})$/);
+  return m ? `${+m[1]}年${+m[2]}月` : '';
+}
+/** datetime-local 输入框需要 YYYY-MM-DDTHH:MM，只有日期时补 00:00。 */
+function dtInputValue(s) {
+  const v = String(s || '');
+  return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v + 'T00:00' : v;
 }
 function userName(id) { return USERS[id] ? USERS[id].name : (id || '某人'); }
 function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
@@ -245,7 +252,7 @@ function renderLogin() {
   return `
   <div class="login">
     <div style="font-size:54px">🏡</div>
-    <h1>家庭数字尋屋 · Family Hub Pro</h1>
+    <h1>家庭数字小屋 · Family Hub Pro</h1>
     <p class="sub">选一个头像，输入 6 位 PIN 进入你的空间</p>
     <div class="avatar-grid">
       ${USER_ORDER.map((id) => {
@@ -253,7 +260,7 @@ function renderLogin() {
         return `<button class="avatar-btn ${login.selected === id ? 'on' : ''}" onclick="selectLoginUser('${id}')">
           <span class="avatar" style="background:${x.color}">${x.avatar}</span>
           <span class="name">${esc(x.name)}</span>
-          <span class="tiny">${x.role === 'kid' ? `${x.grade} 年级 · ${esc(x.instrument)}` : '家长'}</span>
+          <span class="tiny">${esc(x.tagline)}</span>
           <span class="demo-pin">测试码 ${x.pin}</span>
         </button>`;
       }).join('')}

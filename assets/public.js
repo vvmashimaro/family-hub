@@ -54,7 +54,7 @@ function tripEdit() {
     <label class="field">旅行名称<input id="tp-title" class="input" value="${esc(t.title)}"></label>
     <label class="field">路线 / 目的地<input id="tp-dest" class="input" value="${esc(t.dest)}"></label>
     <div class="grid-2">
-      <label class="field">出发时间<input id="tp-start" type="datetime-local" class="input" value="${esc(t.start)}"></label>
+      <label class="field">出发时间<input id="tp-start" type="datetime-local" class="input" value="${esc(dtInputValue(t.start))}"></label>
       <label class="field">天数<input id="tp-days" type="number" min="1" max="60" class="input" value="${t.days}"></label>
     </div>
     <label class="field">航班备注<input id="tp-flight" class="input" value="${esc(t.flight)}"></label>
@@ -116,7 +116,7 @@ function todoRow(t) {
     <button class="check ${t.done ? 'on' : ''}" aria-label="完成" onclick="todoToggle('${t.id}')">${t.done ? '✓' : ''}</button>
     <div class="grow">
       <div class="${t.done ? 'done-text' : ''}">${esc(t.text)}</div>
-      <div class="tiny">${t.assignee ? `👉 ${esc(userName(t.assignee))} · ` : ''}${esc(userName(t.createdBy))}添加${t.done && t.doneBy ? ` · ✓ ${esc(userName(t.doneBy))} 于 ${fmtDateTime(t.doneAt)} 完成` : ''}</div>
+      <div class="tiny">${t.assignee ? `👉 ${esc(userName(t.assignee))} · ` : ''}${t.createdBy ? `${esc(userName(t.createdBy))}添加` : ''}${t.done && t.doneBy ? ` · ✓ ${esc(userName(t.doneBy))} 于 ${fmtDateTime(t.doneAt)} 完成` : ''}</div>
     </div>
     ${t.archived ? `<button class="btn sm" onclick="todoRestore('${t.id}')">恢复</button>` : ''}
     <button class="icon-btn" aria-label="删除" onclick="todoDelete('${t.id}')">🗑</button>
@@ -364,7 +364,7 @@ function recipeDelete(id) {
 }
 
 /* ================= 足迹地图 ================= */
-const HOME = { name: '家 · 上海', china: { x: 77.3, y: 60.9 }, world: { x: 83.7, y: 37.2 } };
+const HOME = { name: '成都（出发地）· 我们温暖的家', china: { x: 50.1, y: 62.4 }, world: { x: 78.9, y: 37.6 } };
 let mapAdding = false;
 
 function setMapRegion(r) {
@@ -441,7 +441,8 @@ function footprintSave(id, x, y) {
   if (!name) { toast('请填写地点名称'); return; }
   const album = val('fp-album');
   if (album && !safeUrl(album)) { toast('相册链接需要以 http:// 或 https:// 开头'); return; }
-  const data = { name, status: val('fp-status') === 'plan' ? 'plan' : 'visited', date: val('fp-date'), note: val('fp-note'), album };
+  const prev = id ? state.public.footprints.find((p) => p.id === id) : null;
+  const data = { name, status: val('fp-status') === 'plan' ? 'plan' : 'visited', date: val('fp-date') || (prev ? prev.date : ''), note: val('fp-note'), album };
   if (id) {
     Object.assign(state.public.footprints.find((p) => p.id === id), data);
   } else {

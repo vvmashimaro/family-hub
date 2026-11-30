@@ -1,5 +1,5 @@
 // 离线缓存：首次打开后，再次访问即使断网也能使用。修改任何静态文件后请把版本号 +1。
-const CACHE = 'family-hub-pro-v1';
+const CACHE = 'family-hub-pro-v2';
 const ASSETS = [
   './',
   './index.html',

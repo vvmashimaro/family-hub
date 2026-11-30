@@ -6,13 +6,13 @@ const LOCK_KEY = 'FAMILY_HUB_PRO_V1_LOCK';
 
 // 演示用测试 PIN：只写在代码里，不写入 localStorage。纯前端校验，不是真正的安全措施。
 const USERS = {
-  dad: { id: 'dad', name: '爸爸', role: 'parent', avatar: '👨🏻', color: '#dbeafe', pin: '123456', defaultTab: 'news' },
-  mom: { id: 'mom', name: '妈妈', role: 'parent', avatar: '👩🏻', color: '#fce7f3', pin: '654321', defaultTab: 'startup' },
-  jiejie: { id: 'jiejie', name: '姐姐', nick: '小满', role: 'kid', grade: 3, avatar: '👧🏻', color: '#fef3c7', pin: '111111', instrument: '钢琴', instrumentIcon: '🎹', cheer: true, defaultTab: 'practice' },
-  meimei: { id: 'meimei', name: '妹妹', nick: '小禾', role: 'kid', grade: 1, avatar: '🧒🏻', color: '#dcfce7', pin: '222222', instrument: '架子鼓', instrumentIcon: '🥁', cheer: false, defaultTab: 'practice' },
+  dad: { id: 'dad', name: '爸爸', role: 'parent', avatar: '👨🏻', color: '#dbeafe', pin: '111111', tagline: '科技 & AI 爱好者 · 家庭大厨', theme: 'tech', defaultTab: 'news' },
+  mom: { id: 'mom', name: '妈妈', role: 'parent', avatar: '👩🏻', color: '#fce7f3', pin: '222222', tagline: 'AI 产品创业者 · 家庭总管', theme: 'tech', defaultTab: 'startup' },
+  older: { id: 'older', name: '姐姐', role: 'kid', grade: 3, avatar: '👧🏻', color: '#fef3c7', pin: '333333', tagline: '三年级 · 钢琴 & 啦啦操', theme: 'kid-older', instrument: '钢琴', instrumentIcon: '🎹', cheer: true, defaultTab: 'practice' },
+  younger: { id: 'younger', name: '妹妹', role: 'kid', grade: 1, avatar: '🧒🏻', color: '#dcfce7', pin: '444444', tagline: '一年级 · 架子鼓小鼓手', theme: 'kid-younger', instrument: '架子鼓', instrumentIcon: '🥁', cheer: false, defaultTab: 'practice' },
 };
-const USER_ORDER = ['dad', 'mom', 'jiejie', 'meimei'];
-const KID_IDS = ['jiejie', 'meimei'];
+const USER_ORDER = ['older', 'younger', 'mom', 'dad'];
+const KID_IDS = ['older', 'younger'];
 
 const MATH_LEVELS = [
   { key: 'add10', name: '10 以内加减', desc: '一年级入门', max: 10, carry: 'any' },
@@ -24,7 +24,7 @@ const MATH_LEVELS = [
 ];
 const MATH_QUESTION_COUNT = 10;
 
-const PACK_CATS = ['证件', '衣物', '洗漱', '电子', '药品', '孩子用品', '其他'];
+const PACK_CATS = ['证件钱物', '姐妹衣物', '电子设备', '常用药品', '其他'];
 const NEWS_CHANNELS = [
   { key: 'all', name: '全部' },
   { key: 'agent', name: '智能体' },
@@ -35,102 +35,97 @@ const NEWS_CHANNELS = [
 const LEVEL_TITLES = ['小萌新', '小能手', '小达人', '小学霸', '小明星', '超级明星'];
 const XP_PER_LEVEL = 100;
 
-function isoDaysFromNow(days, hour = 9) {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  d.setHours(hour, 0, 0, 0);
-  return toLocalISO(d);
+function ts(date, time = '12:00') {
+  return parseDemoDate(`${date}T${time}`).getTime();
 }
-function dateDaysFromNow(days) {
-  return isoDaysFromNow(days).slice(0, 10);
-}
-function toLocalISO(d) {
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+function parseDemoDate(s) {
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
+  return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
 }
 
 function emptyMathRecords() {
   return { add10: [], add20_no: [], add20_yes: [], add50: [], add100_no: [], add100_yes: [] };
 }
 
-function kidDefaults(id) {
-  const isJie = id === 'jiejie';
-  const now = Date.now();
+// 原版的口算纪录是全家共用的一份，这里给两个孩子各放一份相同的初始纪录。
+function demoMathRecords() {
   return {
-    points: isJie ? 120 : 80,
-    xp: isJie ? 260 : 140,
-    pointLogs: [
-      { id: 'pl1-' + id, delta: 20, reason: '完成一周练习打卡', at: now - 86400000 * 2, by: 'mom' },
-      { id: 'pl2-' + id, delta: 10, reason: '主动整理书包', at: now - 86400000, by: 'dad' },
-    ],
+    ...emptyMathRecords(),
+    add10: [68, 74, 82].map((sec) => ({ sec, date: '', mistakes: 0 })),
+    add20_no: [95, 108].map((sec) => ({ sec, date: '', mistakes: 0 })),
+  };
+}
+
+function kidDefaults(id) {
+  const isOlder = id === 'older';
+  return {
+    points: isOlder ? 185 : 140,
+    xp: isOlder ? 240 : 165,
+    level: isOlder ? 3 : 2,
+    pointLogs: [],
     piggy: {
-      balance: isJie ? 86 : 52,
-      logs: [
-        { id: 'pg1-' + id, amount: isJie ? 50 : 30, note: '压岁钱存入', at: now - 86400000 * 20, by: 'mom' },
-        { id: 'pg2-' + id, amount: isJie ? 36 : 22, note: '零花钱结余', at: now - 86400000 * 5, by: 'dad' },
-      ],
+      balance: isOlder ? 320 : 215,
+      logs: isOlder
+        ? [
+            { id: 'pg2-older', amount: -30, note: '买手账贴纸', at: ts('2026-11-18'), by: 'dad' },
+            { id: 'pg1-older', amount: 100, note: '期末数学进步奖励', at: ts('2026-11-10'), by: 'mom' },
+          ]
+        : [
+            { id: 'pg1-younger', amount: 50, note: '架子鼓汇报演出表现超棒', at: ts('2026-11-12'), by: 'dad' },
+          ],
     },
     practice: {
-      instrument: isJie ? '钢琴' : '架子鼓',
-      targetMin: isJie ? 30 : 20,
+      instrument: isOlder ? '钢琴' : '架子鼓',
+      targetMin: isOlder ? 30 : 20,
       todaySec: 0,
       date: '',
       goalDate: '',
-      bpm: isJie ? 72 : 90,
+      bpm: isOlder ? 90 : 100,
       beatsPerBar: 4,
       history: {},
-      songs: isJie
+      songs: isOlder
         ? [
-            { id: 's1', name: '小步舞曲（巴赫）', progress: 80 },
-            { id: 's2', name: '致爱丽丝（片段）', progress: 45 },
-            { id: 's3', name: '哈农练指法 第1条', progress: 100 },
+            { id: 's1', name: '拜厄第 68 条', progress: 75 },
+            { id: 's2', name: '菊次郎的夏天（简化版）', progress: 40 },
           ]
         : [
-            { id: 's1', name: '基础四分音符节奏', progress: 90 },
-            { id: 's2', name: '八分音符 + 底鼓', progress: 50 },
-            { id: 's3', name: '《小星星》伴奏', progress: 20 },
+            { id: 's1', name: '基本功：单跳与复合跳', progress: 80 },
+            { id: 's2', name: '孤勇者（儿童鼓谱）', progress: 50 },
           ],
       sheets: [],
     },
-    cheer: isJie
+    cheer: isOlder
       ? {
-          eventName: '市少儿啦啦操锦标赛',
-          eventDate: isoDaysFromNow(21, 9),
+          eventName: '冬季校园啦啦操展演',
+          eventDate: '2026-12-20',
           sessions: 6,
           sessionLog: [],
           gear: [
-            { id: 'g1', name: '队服（上衣 + 短裙）', done: true },
-            { id: 'g2', name: '白色啦啦操鞋', done: true },
-            { id: 'g3', name: '花球 ×2', done: false },
-            { id: 'g4', name: '发带 / 蝴蝶结', done: false },
-            { id: 'g5', name: '水壶', done: false },
+            { id: 'g1', name: '啦啦操演出服（整套）', done: true },
+            { id: 'g2', name: '双色花球一对', done: true },
+            { id: 'g3', name: '蝴蝶结发饰 & 皮筋', done: false },
+            { id: 'g4', name: '白色软底运动鞋 & 白袜', done: false },
           ],
         }
       : null,
-    mathRecords: isJie
-      ? { ...emptyMathRecords(), add20_yes: [{ sec: 58, date: dateDaysFromNow(-3), mistakes: 1 }], add100_no: [{ sec: 95, date: dateDaysFromNow(-1), mistakes: 0 }] }
-      : { ...emptyMathRecords(), add10: [{ sec: 72, date: dateDaysFromNow(-2), mistakes: 2 }] },
-    recite: isJie
+    mathRecords: demoMathRecords(),
+    recite: isOlder
       ? [
-          { id: 'r1', title: '《静夜思》李白', type: '古诗', count: 6, done: true },
-          { id: 'r2', title: '《望庐山瀑布》李白', type: '古诗', count: 3, done: true },
-          { id: 'r3', title: '《山行》杜牧', type: '古诗', count: 1, done: false },
-          { id: 'r4', title: '三年级上册《花的学校》片段', type: '课文', count: 0, done: false },
+          { id: 'r1', title: 'Unit 4 核心单词 15 个', type: '英语', count: 2, done: false },
+          { id: 'r2', title: '古诗《望天门山》《饮湖上初晴后雨》', type: '语文', count: 1, done: false },
         ]
       : [
-          { id: 'r1', title: '《咏鹅》骆宾王', type: '古诗', count: 8, done: true },
-          { id: 'r2', title: '《画》', type: '古诗', count: 2, done: false },
-          { id: 'r3', title: '拼音字母表', type: '其他', count: 4, done: false },
+          { id: 'r1', title: '课文《江南》背诵', type: '语文', count: 3, done: false },
+          { id: 'r2', title: '水果与动物单词 10 个', type: '英语', count: 1, done: false },
         ],
     games: { lightbotCleared: [], klotski: {}, klotskiAwards: { date: '', count: 0 } },
   };
 }
 
 function buildDefaultState() {
-  const now = Date.now();
   return {
     version: 1,
-    createdAt: now,
+    createdAt: Date.now(),
     ui: {
       gameMode: null,
       mapRegion: 'china',
@@ -138,25 +133,23 @@ function buildDefaultState() {
       newsChannel: 'all',
       startupSection: 'notes',
     },
-    kids: { jiejie: kidDefaults('jiejie'), meimei: kidDefaults('meimei') },
+    kids: { older: kidDefaults('older'), younger: kidDefaults('younger') },
     shop: [
-      { id: 'sh1', name: '看 30 分钟动画片', icon: '📺', cost: 30 },
-      { id: 'sh2', name: '周末吃冰淇淋', icon: '🍦', cost: 40 },
-      { id: 'sh3', name: '晚睡 20 分钟', icon: '🌙', cost: 50 },
-      { id: 'sh4', name: '选一本新绘本', icon: '📚', cost: 80 },
-      { id: 'sh5', name: '公园野餐日', icon: '🧺', cost: 150 },
-      { id: 'sh6', name: '乐高小套装', icon: '🧱', cost: 300 },
+      { id: 'sh1', name: '看 20 分钟视频', icon: '📺', cost: 40 },
+      { id: 'sh2', name: '吃一顿烤肉', icon: '🥩', cost: 120 },
+      { id: 'sh3', name: '吃一顿火锅', icon: '🍲', cost: 120 },
+      { id: 'sh4', name: '约同学朋友出游', icon: '🎡', cost: 200 },
     ],
     vouchers: [
-      { id: 'v1', kidId: 'meimei', itemId: 'sh2', name: '周末吃冰淇淋', icon: '🍦', cost: 40, status: 'pending', createdAt: now - 3600000 * 5 },
+      { id: 'v101', kidId: 'older', itemId: 'sh1', name: '看 20 分钟视频', icon: '📺', cost: 40, status: 'pending', createdAt: ts('2026-11-28') },
     ],
     public: {
       trip: {
         title: '斯里兰卡寒假亲子游',
         dest: '科伦坡 → 康提 → 锡吉里耶 → 加勒',
-        start: isoDaysFromNow(56, 8),
+        start: '2027-01-26',
         days: 8,
-        flight: '示例航班（待确认）',
+        flight: '待确认',
         itinerary: [
           '第 1 天：抵达科伦坡，海边看日落',
           '第 2–3 天：康提佛牙寺、皇家植物园',
@@ -167,53 +160,46 @@ function buildDefaultState() {
         ],
       },
       todos: [
-        { id: 't1', text: '确认斯里兰卡电子签证（ETA）', createdBy: 'dad', createdAt: now - 86400000 * 3, done: false, archived: false },
-        { id: 't2', text: '预约姐姐钢琴课调课', createdBy: 'mom', createdAt: now - 86400000 * 2, done: true, doneBy: 'mom', doneAt: now - 86400000, archived: false },
-        { id: 't3', text: '周六大扫除：每人负责一个房间', createdBy: 'mom', createdAt: now - 86400000, done: false, archived: false },
-        { id: 't4', text: '给妹妹买新架子鼓鼓棒', createdBy: 'meimei', createdAt: now - 3600000 * 6, done: false, archived: false },
-        { id: 't5', text: '交物业费', createdBy: 'dad', createdAt: now - 86400000 * 10, done: true, doneBy: 'dad', doneAt: now - 86400000 * 9, archived: true },
+        { id: 't1', text: '买妹妹 7A 架子鼓备用鼓棒', createdBy: '', createdAt: ts('2026-11-29', '12:04'), done: false, archived: false },
+        { id: 't2', text: '周末补货：牛奶、草莓、牛肉卷', createdBy: '', createdAt: ts('2026-11-29', '12:03'), done: true, doneBy: 'dad', doneAt: ts('2026-11-29', '18:20'), archived: false },
+        { id: 't3', text: '打印姐姐啦啦操报名回执单', createdBy: '', createdAt: ts('2026-11-29', '12:02'), done: false, archived: false },
+        { id: 't4', text: '预约寒假出行签证材料', createdBy: '', createdAt: ts('2026-11-29', '12:01'), done: true, doneBy: 'mom', doneAt: ts('2026-11-25', '10:15'), archived: true },
       ],
       packing: [
-        { id: 'p1', cat: '证件', name: '护照 ×4', done: false },
-        { id: 'p2', cat: '证件', name: 'ETA 电子签打印件', done: false },
-        { id: 'p3', cat: '衣物', name: '短袖 / 短裤（每人 5 套）', done: false },
-        { id: 'p4', cat: '衣物', name: '寺庙参观用长裤 / 披肩', done: false },
-        { id: 'p5', cat: '洗漱', name: '儿童防晒霜 SPF50', done: true },
-        { id: 'p6', cat: '电子', name: '英标转换插头（G 型 / D 型）', done: false },
-        { id: 'p7', cat: '药品', name: '驱蚊液 + 止痒膏', done: false },
-        { id: 'p8', cat: '药品', name: '晕车贴 / 退烧药', done: false },
-        { id: 'p9', cat: '孩子用品', name: '绘本 + 画笔（飞机上用）', done: true },
+        { id: 'p1', cat: '证件钱物', name: '全家人护照原件 + 复印件', done: true, doneBy: 'mom' },
+        { id: 'p2', cat: '姐妹衣物', name: '泳衣、防晒服、沙滩鞋（2套）', done: false },
+        { id: 'p3', cat: '电子设备', name: '充电宝、多口充电头、转换插头', done: true, doneBy: 'dad' },
+        { id: 'p4', cat: '常用药品', name: '防蚊喷雾、创可贴、退烧贴', done: false },
       ],
-      wheelOptions: ['火锅', '寿司', '饺子', '披萨', '妈妈做饭', '爸爸做饭'],
+      wheelOptions: ['海底捞火锅', '韩式炭火烤肉', '城市公园骑行', '自然博物馆', '家里自制披萨', '周边温泉酒店'],
       wheelHistory: [],
       recipes: [
         {
-          id: 'rc1', name: '番茄炒蛋', by: 'mom', icon: '🍅', time: '15 分钟', tags: '家常 · 快手',
-          ingredients: ['番茄 2 个', '鸡蛋 3 个', '葱花少许', '糖 1 小勺', '盐适量'],
-          steps: ['番茄切块，鸡蛋打散加少许盐', '热油炒蛋至凝固盛出', '炒番茄出汁，加糖', '倒回鸡蛋翻匀，撒葱花'],
-          img: '', createdAt: now - 86400000 * 30,
+          id: 'rc1', name: '番茄牛腩煲', by: 'dad', icon: '🍲', time: '', tags: '热菜',
+          ingredients: ['牛腩500g', '番茄3个', '土豆1个', '姜片', '冰糖'],
+          steps: ['牛腩冷水下锅焯水去沫', '番茄去皮炒出沙，下牛腩翻炒', '加开水炖煮 50 分钟，最后放土豆炖 15 分钟收汁'],
+          img: '', createdAt: ts('2026-11-03'),
         },
         {
-          id: 'rc2', name: '爸爸牌可乐鸡翅', by: 'dad', icon: '🍗', time: '35 分钟', tags: '孩子最爱',
-          ingredients: ['鸡翅中 10 个', '可乐 330ml', '姜片 3 片', '生抽 2 勺', '老抽 1 勺'],
-          steps: ['鸡翅两面划刀，冷水下锅焯水', '煎至两面金黄', '加姜片、生抽、老抽、可乐', '中火收汁约 15 分钟'],
-          img: '', createdAt: now - 86400000 * 12,
+          id: 'rc2', name: '蒜蓉黄油大虾', by: 'dad', icon: '🦐', time: '', tags: '海鲜',
+          ingredients: ['黑虎虾12只', '黄油20g', '蒜末半碗', '欧芹碎'],
+          steps: ['虾开背去虾线擦干水分', '小火融化黄油爆香蒜末', '放入大虾两面煎红，撒少许海盐和欧芹碎出锅'],
+          img: '', createdAt: ts('2026-11-02'),
         },
         {
-          id: 'rc3', name: '姐姐的水果酸奶杯', by: 'jiejie', icon: '🍓', time: '5 分钟', tags: '小厨师',
-          ingredients: ['原味酸奶 1 杯', '草莓 / 蓝莓', '燕麦片'],
-          steps: ['杯底铺燕麦', '倒入酸奶', '摆上水果，完成！'],
-          img: '', createdAt: now - 86400000 * 4,
+          id: 'rc3', name: '鸡蛋蔬菜厚蛋烧', by: 'mom', icon: '🍳', time: '', tags: '早餐',
+          ingredients: ['鸡蛋3个', '胡萝卜丁', '葱花', '牛奶2勺'],
+          steps: ['所有食材打散加少许盐', '玉子烧锅刷薄油，分三次倒入蛋液卷起切块'],
+          img: '', createdAt: ts('2026-11-01'),
         },
       ],
+      // 坐标按 tools/build_maps.py 的投影换算；“成都（出发地）”是地图上的 🏠（见 public.js 的 HOME）。
       footprints: [
-        { id: 'f1', region: 'china', name: '北京', x: 69.4, y: 38.7, date: dateDaysFromNow(-400), status: 'visited', note: '爬长城，妹妹走了一大段！', album: '', photos: [] },
-        { id: 'f2', region: 'china', name: '成都', x: 50.1, y: 62.4, date: dateDaysFromNow(-300), status: 'visited', note: '看大熊猫，吃了好多兔头（爸爸吃的）。', album: '', photos: [] },
-        { id: 'f3', region: 'china', name: '三亚', x: 58.6, y: 94.2, date: dateDaysFromNow(-200), status: 'visited', note: '第一次浮潜。', album: 'https://example.com/album/sanya', photos: [] },
-        { id: 'f4', region: 'china', name: '西安', x: 57.7, y: 53.0, date: dateDaysFromNow(120), status: 'plan', note: '暑假计划：兵马俑 + 城墙骑车', album: '', photos: [] },
-        { id: 'f5', region: 'world', name: '东京', x: 88.8, y: 34.0, date: dateDaysFromNow(-500), status: 'visited', note: '迪士尼两日。', album: '', photos: [] },
-        { id: 'f6', region: 'world', name: '新加坡', x: 78.8, y: 58.2, date: dateDaysFromNow(-150), status: 'visited', note: '夜间动物园超好玩。', album: '', photos: [] },
-        { id: 'f7', region: 'world', name: '斯里兰卡', x: 72.2, y: 54.3, date: dateDaysFromNow(56), status: 'plan', note: '寒假亲子游：狮子岩、大象、海龟。', album: '', photos: [] },
+        { id: 'f2', region: 'china', name: '三亚市 · 海南', x: 58.6, y: 94.2, date: '2025-01', status: 'visited', note: '姐妹俩第一次挖沙看海', album: 'https://pan.baidu.com/', photos: [] },
+        { id: 'f3', region: 'china', name: '北京市', x: 69.4, y: 38.7, date: '2025-10', status: 'visited', note: '故宫 + 自然博物馆深度游', album: '', photos: [] },
+        { id: 'f4', region: 'world', name: '巴塞罗那 · 西班牙', x: 50.6, y: 30.0, date: '2026-08', status: 'visited', note: '高迪建筑、美术馆与地中海海滩', album: 'https://photos.google.com/', photos: [] },
+        { id: 'f5', region: 'world', name: '清迈 · 泰国', x: 77.5, y: 45.9, date: '2026-07', status: 'visited', note: '姐妹俩的暑期夏令营时光', album: '', photos: [] },
+        { id: 'f6', region: 'world', name: '阿德莱德 · 澳大利亚', x: 88.5, y: 83.8, date: '2026-02', status: 'visited', note: '南澳自驾、袋鼠岛与海边垂钓', album: '', photos: [] },
       ],
     },
     parents: {
@@ -221,35 +207,34 @@ function buildDefaultState() {
       newsStarred: [],
       startup: {
         notes: [
-          { id: 'n1', text: '社区亲子烘焙课的想法：先做 3 场小规模试营，收集反馈。', at: now - 86400000 * 2, by: 'mom' },
-          { id: 'n2', text: '本周目标：完成落地页 + 问卷，联系 10 位家长访谈。', at: now - 3600000 * 20, by: 'mom' },
+          { id: 'n1', text: 'AI 垂直产品 MVP 验证想法\n先做单点高频痛点，利用轻量化 Agent 工作流跑通付费闭环，不要一上来铺大平台。', at: ts('2026-11-29'), by: 'mom' },
+          { id: 'n2', text: '用户访谈记录要点\n目标用户最在意输出结果的稳定性与一键导出格式，而不是花哨的对话界面。', at: ts('2026-11-27'), by: 'mom' },
         ],
         ledger: [
-          { id: 'l1', type: 'out', amount: 299, cat: '工具订阅', note: '设计工具年费（示例）', date: dateDaysFromNow(-6) },
-          { id: 'l2', type: 'in', amount: 1200, cat: '试营收入', note: '第 1 场烘焙课 8 组家庭', date: dateDaysFromNow(-3) },
-          { id: 'l3', type: 'out', amount: 380, cat: '物料', note: '面粉、模具、围裙', date: dateDaysFromNow(-4) },
+          { id: 'l1', type: 'out', amount: 145, cat: '', note: 'API Token 月度充值', date: '2026-11-26' },
+          { id: 'l2', type: 'out', amount: 88, cat: '', note: '云服务器与域名续费', date: '2026-11-20' },
+          { id: 'l3', type: 'in', amount: 1200, cat: '', note: '种子用户内测订阅收入', date: '2026-11-28' },
         ],
         bookmarks: [
-          { id: 'b1', title: '示例：竞品调研表', url: 'https://example.com/research', note: '' },
-          { id: 'b2', title: '示例：活动报名表', url: 'https://example.com/signup', note: '试营报名' },
+          { id: 'b1', title: 'Linear', url: 'https://linear.app', note: '交互标杆 · 极简高效的任务流与快捷键设计' },
+          { id: 'b2', title: 'Dify.ai', url: 'https://dify.ai', note: 'Agent 平台 · 可视化工作流编排参考' },
+          { id: 'b3', title: 'Product Hunt', url: 'https://www.producthunt.com', note: '每日灵感 · 追踪最新海外 AI 独立产品' },
         ],
       },
       vault: {
         sizes: [
-          { id: 'z1', who: '爸爸', top: 'XL', bottom: '33', shoe: '43' },
-          { id: 'z2', who: '妈妈', top: 'M', bottom: '27', shoe: '37' },
-          { id: 'z3', who: '姐姐', top: '140', bottom: '140', shoe: '33' },
-          { id: 'z4', who: '妹妹', top: '120', bottom: '120', shoe: '29' },
+          { id: 'z1', who: '姐姐', top: '135cm', bottom: '', shoe: '33码' },
+          { id: 'z2', who: '妹妹', top: '120cm', bottom: '', shoe: '29码' },
         ],
-        network: { ssid: 'Demo-Home-WiFi', password: 'demo-wifi-password' },
+        network: { ssid: '客厅主 Wi-Fi（示例）', password: 'demo-wifi-password' },
         passports: [
-          { id: 'pp1', who: '爸爸', expire: dateDaysFromNow(1500) },
-          { id: 'pp2', who: '妈妈', expire: dateDaysFromNow(900) },
-          { id: 'pp3', who: '姐姐', expire: dateDaysFromNow(150) },
-          { id: 'pp4', who: '妹妹', expire: dateDaysFromNow(1200) },
+          { id: 'pp1', who: '爸爸', expire: '2031-01-01' },
+          { id: 'pp2', who: '妈妈', expire: '2031-01-01' },
+          { id: 'pp3', who: '姐姐', expire: '2031-01-01' },
+          { id: 'pp4', who: '妹妹', expire: '2031-01-01' },
         ],
-        phone: { label: '物业服务电话（示例）', number: '000-000-0000' },
-        memo: '这里只存放演示用的占位信息，请不要填写真实密码。',
+        phone: { label: '小区物业 24h 管家（示例）', number: '000-000-0000' },
+        memo: '全家护照有效期：均在 2030 年后（安全）。\n这里只存放演示用的占位信息，请不要填写真实密码。',
       },
     },
   };

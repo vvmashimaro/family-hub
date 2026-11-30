@@ -360,7 +360,7 @@ function cheerEdit() {
   openModal(`${modalHead('✏️ 修改比赛信息')}
     <div class="stack">
       <label class="field">比赛名称<input id="ce-name" class="input" value="${esc(c.eventName)}"></label>
-      <label class="field">比赛时间<input id="ce-date" type="datetime-local" class="input" value="${esc(c.eventDate)}"></label>
+      <label class="field">比赛时间<input id="ce-date" type="datetime-local" class="input" value="${esc(dtInputValue(c.eventDate))}"></label>
       <button class="btn primary block" onclick="cheerSave()">保存</button>
     </div>`);
 }
@@ -636,7 +636,7 @@ function viewRecite() {
       </li>`).join('')}</ul>` : `<div class="empty"><span class="e-icon">📜</span>清单是空的，添加一首古诗吧</div>`}
     <div class="row wrap-row mt">
       <input id="rc-title" class="input grow" placeholder="如：《春晓》孟浩然" onkeydown="if(event.key==='Enter')reciteAdd()">
-      <select id="rc-type" class="input" style="width:auto">${['古诗', '课文', '英语', '其他'].map((t) => `<option>${t}</option>`).join('')}</select>
+      <select id="rc-type" class="input" style="width:auto">${['古诗', '课文', '语文', '英语', '其他'].map((t) => `<option>${t}</option>`).join('')}</select>
       <button class="btn primary" onclick="reciteAdd()">添加</button>
     </div>
   </div>`;

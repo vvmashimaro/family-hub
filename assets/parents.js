@@ -102,7 +102,7 @@ function viewStartup() {
       </div>
       <div class="row mt"><input id="lg-note" class="input" placeholder="备注" onkeydown="if(event.key==='Enter')ledgerAdd()"><button class="btn primary" onclick="ledgerAdd()">记一笔</button></div>
     </div>
-    <div class="card mt">${ledger.length ? `<ul class="list">${ledger.map((l) => `<li><span class="chip ${l.type === 'in' ? 'green' : 'red'}">${l.type === 'in' ? '收' : '支'}</span><div class="grow"><b>${esc(l.cat)}</b> <span class="small muted">${esc(l.note)}</span><div class="tiny">${esc(l.date)}</div></div><b class="mono" style="color:${l.type === 'in' ? 'var(--green)' : 'var(--red)'}">${l.type === 'in' ? '+' : '−'}${money(l.amount)}</b><button class="icon-btn" aria-label="删除" onclick="ledgerDel('${l.id}')">✕</button></li>`).join('')}</ul>` : '<div class="empty">还没有记账</div>'}</div>`;
+    <div class="card mt">${ledger.length ? `<ul class="list">${ledger.map((l) => `<li><span class="chip ${l.type === 'in' ? 'green' : 'red'}">${l.type === 'in' ? '收' : '支'}</span><div class="grow">${l.cat ? `<b>${esc(l.cat)}</b> ` : ''}<span class="small muted">${esc(l.note)}</span><div class="tiny">${esc(l.date)}</div></div><b class="mono" style="color:${l.type === 'in' ? 'var(--green)' : 'var(--red)'}">${l.type === 'in' ? '+' : '−'}${money(l.amount)}</b><button class="icon-btn" aria-label="删除" onclick="ledgerDel('${l.id}')">✕</button></li>`).join('')}</ul>` : '<div class="empty">还没有记账</div>'}</div>`;
   } else if (sec === 'bookmarks') {
     body = `
     <div class="card">
