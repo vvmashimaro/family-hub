@@ -17,7 +17,29 @@ setInterval(() => {
   document.querySelectorAll('[data-countdown]').forEach((el) => { el.innerHTML = countdownHtml(el.getAttribute('data-countdown')); });
 }, 1000);
 
-/* ================= 旅行 ================= */
+/* ================= 旅行（含行李和本地附件） ================= */
+function itinerarySorted(list) {
+  return (list || []).slice().sort((a, b) => {
+    const da = a.date || '9999-99-99';
+    const db = b.date || '9999-99-99';
+    if (da !== db) return da < db ? -1 : 1;
+    const ta = a.time || '99:99';
+    const tb = b.time || '99:99';
+    if (ta !== tb) return ta < tb ? -1 : 1;
+    return String(a.title || '').localeCompare(String(b.title || ''), 'zh');
+  });
+}
+function itineraryGroups(list) {
+  const groups = [];
+  itinerarySorted(list).forEach((item) => {
+    const key = item.date || '';
+    let g = groups.find((x) => x.date === key);
+    if (!g) { g = { date: key, items: [] }; groups.push(g); }
+    g.items.push(item);
+  });
+  return groups;
+}
+let tripDraftId = null;
 function viewTrip() {
   const t = state.public.trip;
   const left = daysUntil(t.start);
@@ -26,11 +48,12 @@ function viewTrip() {
   const pk = state.public.packing;
   const packed = pk.filter((p) => p.done).length;
   const openTodos = state.public.todos.filter((x) => !x.done && !x.archived).length;
+  const groups = itineraryGroups(t.itinerary);
   let status;
   if (left === null) status = '还没有设置出发日期';
-  else if (left > 0) status = `${fmtFullDate(t.start)} ${esc(t.start.slice(11, 16))} 出发`;
+  else if (left > 0) status = `${fmtFullDate(t.start)} ${esc((t.start || '').slice(11, 16))} 出发`;
   else if (left > -t.days) status = `🌴 旅途中 · 第 ${1 - left} 天`;
-  else status = '这次旅行已经结束，点"修改"规划下一次吧';
+  else status = '这次旅行已经结束，点「修改」规划下一次吧';
   return `
   <div class="hero teal">
     <div class="row between"><div><div class="small" style="opacity:.85">✈️ 下一次旅行</div><h2>${esc(t.title)}</h2><div class="small" style="opacity:.9">${esc(t.dest)}</div></div><button class="btn sm" onclick="tripEdit()">修改</button></div>
@@ -39,13 +62,21 @@ function viewTrip() {
   </div>
   <div class="grid-3 mt">
     <div class="card center"><div class="small muted">日期</div><b>${fmtDate(t.start)} – ${end ? fmtDate(todayStr(end)) : ''}</b><div class="tiny">${t.days} 天</div></div>
-    <button class="card center" style="cursor:pointer" onclick="go('packing')"><div class="small muted">行李</div><b>${packed}/${pk.length} 已装好</b><div class="progress green mt" style="margin-top:6px"><i style="width:${pk.length ? (packed / pk.length) * 100 : 0}%"></i></div></button>
+    <button class="card center" style="cursor:pointer" onclick="document.getElementById('packing-box').scrollIntoView({behavior:'smooth',block:'start'})"><div class="small muted">行李</div><b>${packed}/${pk.length} 已装好</b><div class="progress green mt" style="margin-top:6px"><i style="width:${pk.length ? (packed / pk.length) * 100 : 0}%"></i></div></button>
     <button class="card center" style="cursor:pointer" onclick="go('todos')"><div class="small muted">待办</div><b>${openTodos} 件未完成</b><div class="tiny">点击查看</div></button>
   </div>
   <div class="card mt">
-    <div class="card-title"><h3>🗺️ 行程安排</h3><span class="tiny">航班：${esc(t.flight)}</span></div>
-    <ul class="list">${t.itinerary.map((line) => `<li>📍 ${esc(line)}</li>`).join('') || '<li class="muted">还没有行程</li>'}</ul>
-  </div>`;
+    <div class="card-title"><h3>🗺️ 行程安排</h3><button class="btn sm primary" onclick="itiOpen()">＋ 添加一站</button></div>
+    <p class="tiny">按日期排列，同一天里按时间先后。航班：${esc(t.flight || '未填')}</p>
+    ${groups.length ? groups.map((g) => `<div class="iti-day"><div class="tiny">${g.date ? fmtFullDate(g.date) : '还没定日期'}</div><ul class="list">${g.items.map((item) => `<li>
+      <span class="chip">${item.time ? esc(item.time) : '全天'}</span>
+      <div class="grow"><b>${esc(item.title)}</b>${item.note ? `<div class="tiny">${esc(item.note)}</div>` : ''}</div>
+      <button class="btn sm" onclick="itiOpen('${item.id}')">编辑</button>
+      <button class="icon-btn" aria-label="删除行程" onclick="itiDelete('${item.id}')">✕</button>
+    </li>`).join('')}</ul></div>`).join('') : '<div class="empty">还没有行程，加上第一站吧</div>'}
+  </div>
+  <div class="mt" id="packing-box">${viewPacking()}</div>
+  ${tripFilesHtml(t)}`;
 }
 function tripEdit() {
   const t = state.public.trip;
@@ -58,7 +89,6 @@ function tripEdit() {
       <label class="field">天数<input id="tp-days" type="number" min="1" max="60" class="input" value="${t.days}"></label>
     </div>
     <label class="field">航班备注<input id="tp-flight" class="input" value="${esc(t.flight)}"></label>
-    <label class="field">行程（每行一条）<textarea id="tp-iti" class="input" rows="6">${esc(t.itinerary.join('\n'))}</textarea></label>
     <button class="btn primary block" onclick="tripSave()">保存</button>
   </div>`);
 }
@@ -69,9 +99,129 @@ function tripSave() {
   Object.assign(t, {
     title: val('tp-title'), dest: val('tp-dest'), start, flight: val('tp-flight'),
     days: clamp(parseInt(val('tp-days'), 10) || 1, 1, 60),
-    itinerary: val('tp-iti').split('\n').map((s) => s.trim()).filter(Boolean),
   });
   save(); closeModal(); render();
+}
+function itiOpen(id) {
+  const t = state.public.trip;
+  const item = id ? (t.itinerary || []).find((x) => x.id === id) : null;
+  tripDraftId = item ? item.id : '';
+  openModal(`${modalHead(item ? '✏️ 编辑行程' : '＋ 添加行程')}
+  <div class="stack">
+    <div class="grid-2">
+      <label class="field">日期<input id="iti-date" type="date" class="input" value="${esc(item ? item.date || '' : (t.start || '').slice(0, 10))}"></label>
+      <label class="field">时间<input id="iti-time" type="time" class="input" value="${esc(item ? item.time || '' : '')}"></label>
+    </div>
+    <label class="field">这一站<input id="iti-title" class="input" value="${esc(item ? item.title : '')}" placeholder="例如：抵达科伦坡"></label>
+    <label class="field">备注<textarea id="iti-note" class="input">${esc(item ? item.note || '' : '')}</textarea></label>
+    <button class="btn primary block" onclick="itiSave()">保存</button>
+  </div>`);
+}
+function itiSave() {
+  const t = state.public.trip;
+  if (!Array.isArray(t.itinerary)) t.itinerary = [];
+  const title = val('iti-title');
+  const date = val('iti-date');
+  if (!title || !parseLocal(date)) { toast('请填写日期和这一站的名字'); return; }
+  const data = { date, time: val('iti-time'), title, note: val('iti-note') };
+  if (tripDraftId) {
+    const item = t.itinerary.find((x) => x.id === tripDraftId);
+    if (item) Object.assign(item, data);
+  } else t.itinerary.push({ id: uid('iti'), ...data });
+  save(); closeModal(); render();
+  toast('行程已保存', 'ok');
+}
+function itiDelete(id) {
+  if (!confirm('删除这一站行程？')) return;
+  const t = state.public.trip;
+  t.itinerary = (t.itinerary || []).filter((x) => x.id !== id);
+  save(); render();
+}
+function fileKind(type, name) {
+  const t = String(type || '');
+  if (t.startsWith('image/')) return '图片';
+  if (t === 'application/pdf' || /\.pdf$/i.test(name || '')) return 'PDF';
+  if (t.startsWith('text/')) return '文本';
+  return '文件';
+}
+function tripFilesHtml(t) {
+  const files = t.files || [];
+  return `<div class="card mt">
+    <div class="card-title"><h3>📎 旅行文件</h3><span class="tiny">只存在这台浏览器里</span></div>
+    <p class="tiny">预订信息、攻略、门票都可以放在这里。单个文件不超过 8 MB，不会上传到服务器。</p>
+    <label class="btn primary"><input type="file" class="sr-only" onchange="tripFileAdd(this)">＋ 添加文件</label>
+    ${files.length ? `<ul class="list mt">${files.map((f) => `<li>
+      <span class="chip">${esc(fileKind(f.type, f.name))}</span>
+      <div class="grow"><b>${esc(f.name)}</b><div class="tiny">${esc(fileSizeLabel(f.size))} · ${esc(f.type || '未知类型')}</div></div>
+      <button class="btn sm" onclick="tripFileOpen('${f.id}')">打开</button>
+      <button class="btn sm" onclick="tripFileDownload('${f.id}')">下载</button>
+      <button class="icon-btn" aria-label="删除文件" onclick="tripFileDelete('${f.id}')">✕</button>
+    </li>`).join('')}</ul>` : '<p class="tiny mt">还没有文件。</p>'}
+  </div>`;
+}
+async function tripFileAdd(input) {
+  const file = input.files && input.files[0];
+  input.value = '';
+  if (!file) return;
+  if (file.size > TRIP_FILE_MAX_BYTES) {
+    toast('这个文件有点大（单个不超过 8 MB）。请换一份小一点的，比如压缩后的图片或 PDF。', 'err');
+    return;
+  }
+  const t = state.public.trip;
+  if (!t.id) t.id = 'trip-srilanka';
+  if (!Array.isArray(t.files)) t.files = [];
+  const rec = { id: uid('tf'), tripId: t.id, name: file.name || '未命名文件', type: file.type || 'application/octet-stream', size: file.size, addedAt: Date.now(), blob: file };
+  try {
+    await idbPut(rec);
+  } catch (e) {
+    toast('文件没能存进这台浏览器，请换个小一点的再试。', 'err');
+    return;
+  }
+  t.files.push({ id: rec.id, name: rec.name, type: rec.type, size: rec.size, addedAt: rec.addedAt });
+  if (!save()) {
+    t.files.pop();
+    idbDel(rec.id).catch(() => {});
+    return;
+  }
+  toast('已保存在这台浏览器里', 'ok');
+  render();
+}
+async function tripBlob(id) {
+  try {
+    const rec = await idbGet(id);
+    if (!rec || !rec.blob) return null;
+    return rec;
+  } catch (e) {
+    return null;
+  }
+}
+async function tripFileOpen(id) {
+  const rec = await tripBlob(id);
+  if (!rec) { toast('找不到这个文件。它只留在保存它的那台浏览器里。', 'err'); return; }
+  const url = URL.createObjectURL(rec.blob);
+  const win = window.open(url, '_blank', 'noopener');
+  if (!win) tripFileDownload(id);
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+async function tripFileDownload(id) {
+  const rec = await tripBlob(id);
+  if (!rec) { toast('找不到这个文件。它只留在保存它的那台浏览器里。', 'err'); return; }
+  const url = URL.createObjectURL(rec.blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = rec.name || 'file';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+async function tripFileDelete(id) {
+  if (!confirm('从这台浏览器里删除这个文件？')) return;
+  const t = state.public.trip;
+  t.files = (t.files || []).filter((f) => f.id !== id);
+  try { await idbDel(id); } catch (e) { /* 清单仍会去掉 */ }
+  save();
+  render();
 }
 
 /* ================= 待办 ================= */
@@ -131,7 +281,7 @@ function viewTodos() {
   <div class="card">
     <div class="row wrap-row">
       <input id="todo-text" class="input grow" style="min-width:200px" placeholder="新待办，如：周末买菜" onkeydown="if(event.key==='Enter')todoAdd()">
-      <select id="todo-who" class="input" style="width:auto"><option value="">谁来做？</option>${USER_ORDER.map((id) => `<option value="${id}">${USERS[id].name}</option>`).join('')}</select>
+      <select id="todo-who" class="input" style="width:auto"><option value="">谁来做？</option>${USER_ORDER.map((id) => `<option value="${id}">${esc(userName(id))}</option>`).join('')}</select>
       <button class="btn primary" onclick="todoAdd()">添加</button>
     </div>
   </div>
@@ -169,7 +319,7 @@ function viewPacking() {
   const done = pk.filter((p) => p.done).length;
   const cats = PACK_CATS.concat([...new Set(pk.map((p) => p.cat))].filter((c) => !PACK_CATS.includes(c)));
   return `
-  <div class="card">
+  <div class="card" id="packing-card">
     <div class="row between"><h3>🧳 ${esc(state.public.trip.title)} 行李</h3><b>${done}/${pk.length}</b></div>
     <div class="progress green mt"><i style="width:${pk.length ? (done / pk.length) * 100 : 0}%"></i></div>
     <div class="row wrap-row mt">
@@ -364,90 +514,295 @@ function recipeDelete(id) {
 }
 
 /* ================= 足迹地图 ================= */
-const HOME = { name: '成都（出发地）· 我们温暖的家', china: { x: 50.1, y: 62.4 }, world: { x: 78.9, y: 37.6 } };
-let mapAdding = false;
+let fpMap = null;
+let placePicker = null;
 
+const CONTINENT_COLOR = {
+  Asia: '#f6d7a8',
+  Europe: '#d9eec8',
+  Africa: '#f8d0b0',
+  'North America': '#f8e7b4',
+  'South America': '#d5ebc8',
+  Oceania: '#f7d4cc',
+  Antarctica: '#eef3f6',
+};
+
+function destroyFootprintMap() {
+  if (fpMap) {
+    fpMap.remove();
+    fpMap = null;
+  }
+}
+function homePin() {
+  const h = state.public && state.public.home;
+  if (h && h.lat != null && h.lng != null) return h;
+  return { name: '成都（出发地）', lat: 30.67, lng: 104.066 };
+}
+function fpIcon(emoji, label, cls) {
+  return L.divIcon({
+    className: 'fp-marker ' + (cls || ''),
+    html: `<span class="fp-label">${esc(label)}</span><span class="fp-emoji">${emoji}</span>`,
+    iconSize: [30, 30],
+    iconAnchor: [15, 28],
+  });
+}
+function arcLatLng(a, b) {
+  let lng1 = Number(a.lng);
+  let lng2 = Number(b.lng);
+  if (Math.abs(lng2 - lng1) > 180) lng2 += lng2 > lng1 ? -360 : 360;
+  const lift = Math.min(18, Math.hypot(a.lat - b.lat, lng1 - lng2) * 0.25);
+  const midLat = (Number(a.lat) + Number(b.lat)) / 2 + lift;
+  const midLng = (lng1 + lng2) / 2;
+  const pts = [];
+  for (let i = 0; i <= 16; i++) {
+    const t = i / 16;
+    const u = 1 - t;
+    pts.push([
+      u * u * a.lat + 2 * u * t * midLat + t * t * b.lat,
+      u * u * lng1 + 2 * u * t * midLng + t * t * lng2,
+    ]);
+  }
+  return pts;
+}
+function initFootprintMap() {
+  destroyFootprintMap();
+  const el = document.getElementById('fp-map');
+  if (!el || typeof L === 'undefined' || typeof WORLD_FC === 'undefined') return;
+  const region = state.ui.mapRegion === 'world' ? 'world' : 'china';
+  const map = L.map(el, {
+    attributionControl: true,
+    zoomControl: true,
+    minZoom: 2,
+    maxZoom: 7,
+    scrollWheelZoom: false,
+    worldCopyJump: false,
+  });
+  fpMap = map;
+  map.attributionControl.setPrefix('');
+  map.attributionControl.addAttribution('Natural Earth（公有领域） · Leaflet');
+  const data = region === 'china' ? CHINA_FC : WORLD_FC;
+  const layer = L.geoJSON(data, {
+    style: (f) => ({
+      color: '#ffffff',
+      weight: 1,
+      fillColor: region === 'china' ? '#f3e2c4' : (CONTINENT_COLOR[f.properties.continent] || '#f6e7cf'),
+      fillOpacity: 0.96,
+    }),
+    onEachFeature: (feature, lyr) => {
+      lyr.on('mouseover', () => { lyr.setStyle({ fillColor: '#f3b56a', weight: 1.6 }); });
+      lyr.on('mouseout', () => { layer.resetStyle(lyr); });
+      lyr.on('click', (ev) => {
+        if (L.DomEvent) L.DomEvent.stopPropagation(ev);
+        if (region === 'china') openProvinceCities(feature.properties.name, feature.properties.lat, feature.properties.lng);
+        else openCountry(feature.properties);
+      });
+    },
+  }).addTo(map);
+  if (region === 'china') map.fitBounds(layer.getBounds(), { padding: [16, 16] });
+  else map.setView([28, 12], 2);
+
+  const home = homePin();
+  const visible = state.public.footprints.filter((f) => f.region === region && f.lat != null && f.lng != null);
+  visible.forEach((p) => {
+    L.polyline(arcLatLng(home, p), {
+      className: p.status === 'plan' ? 'fp-arc plan' : 'fp-arc',
+      interactive: false,
+      weight: 2,
+      opacity: 0.85,
+    }).addTo(map);
+    const marker = L.marker([p.lat, p.lng], {
+      icon: fpIcon(p.status === 'plan' ? '🚩' : '📍', p.name, p.status === 'plan' ? 'plan' : ''),
+      draggable: true,
+      autoPan: true,
+    }).addTo(map);
+    marker.on('click', (ev) => {
+      if (L.DomEvent) L.DomEvent.stopPropagation(ev);
+      footprintOpen(p.id);
+    });
+    marker.on('dragend', () => {
+      const ll = marker.getLatLng();
+      const item = state.public.footprints.find((x) => x.id === p.id);
+      if (!item) return;
+      item.lat = Math.round(ll.lat * 1000) / 1000;
+      item.lng = Math.round(ll.lng * 1000) / 1000;
+      item.approx = false;
+      save();
+    });
+  });
+  L.marker([home.lat, home.lng], {
+    icon: fpIcon('🏠', home.name || '成都（出发地）', 'home'),
+    interactive: false,
+    keyboard: false,
+    zIndexOffset: 400,
+  }).addTo(map);
+  setTimeout(() => { if (fpMap) fpMap.invalidateSize(); }, 80);
+}
 function setMapRegion(r) {
   state.ui.mapRegion = r === 'world' ? 'world' : 'china';
-  mapAdding = false;
-  save(); render();
-}
-function mapToggleAdd() { mapAdding = !mapAdding; render(); if (mapAdding) toast('在地图上点一下要添加的位置'); }
-function mapClick(e) {
-  if (!mapAdding) return;
-  const box = document.getElementById('map-box');
-  const rect = box.getBoundingClientRect();
-  const x = clamp(((e.clientX - rect.left) / rect.width) * 100, 0, 100);
-  const y = clamp(((e.clientY - rect.top) / rect.height) * 100, 0, 100);
-  mapAdding = false;
+  save();
   render();
-  footprintForm(null, Math.round(x * 10) / 10, Math.round(y * 10) / 10);
 }
-function arcPath(h, p) {
-  const dist = Math.hypot(p.x - h.x, p.y - h.y);
-  const cx = (h.x + p.x) / 2;
-  const cy = Math.min(h.y, p.y) - dist * 0.35;
-  return `M${h.x},${h.y} Q${cx.toFixed(2)},${cy.toFixed(2)} ${p.x},${p.y}`;
+function shortPlace(name) {
+  return String(name || '').replace(/(壮族自治区|回族自治区|维吾尔自治区|特别行政区|自治区|省)$/u, '');
+}
+function provinceCenter(name) {
+  const feature = (typeof CHINA_FC !== 'undefined' ? CHINA_FC.features : []).find((f) => f.properties.name === name);
+  if (feature) return { lat: feature.properties.lat, lng: feature.properties.lng };
+  const cities = CHINA_CITIES[name] || [];
+  if (cities.length) return { lat: cities[0].lat, lng: cities[0].lng };
+  return { lat: 35, lng: 104 };
+}
+function openCountry(props) {
+  if (!props) return;
+  if (props.id === 'CHN') { openChinaProvinces(); return; }
+  if (props.id === 'TWN') { openProvinceCities('台湾省', props.lat, props.lng); return; }
+  const cities = (typeof CITY_BY_COUNTRY !== 'undefined' && CITY_BY_COUNTRY[props.id]) || [];
+  openCityPicker({
+    title: props.name,
+    place: props.name,
+    cities,
+    lat: props.lat,
+    lng: props.lng,
+    region: 'world',
+    province: '',
+  });
+}
+function openChinaProvinces() {
+  const buttons = CHINA_PROVINCE_ORDER.map((name) => `<button class="btn" onclick="pickProvince('${name}')">${esc(name)}</button>`).join('');
+  openModal(`${modalHead('🇨🇳 先选省份')}
+    <p class="small muted">点一个省、自治区或直辖市，再选城市。香港、澳门、台湾也在名单里。</p>
+    <div class="choice-grid">${buttons}</div>`);
+}
+function pickProvince(name) {
+  const c = provinceCenter(name);
+  openProvinceCities(name, c.lat, c.lng);
+}
+function openProvinceCities(name, lat, lng) {
+  const cities = CHINA_CITIES[name] || [];
+  openCityPicker({
+    title: name,
+    place: shortPlace(name),
+    cities,
+    lat,
+    lng,
+    region: 'china',
+    province: name,
+  });
+}
+function openCityPicker(picker) {
+  placePicker = picker;
+  const cities = picker.cities || [];
+  openModal(`${modalHead('📍 ' + esc(picker.title))}
+    <p class="small muted">${picker.region === 'china' ? '选一个城市，或自己填写。' : '选一个主要城市，或自己填写。'}</p>
+    <label class="field">这一处<select id="fp-quick-status" class="input"><option value="visited">📍 去过</option><option value="plan">🚩 计划中</option></select></label>
+    ${cities.length ? `<div class="choice-grid mt">${cities.map((c, i) => `<button class="btn" onclick="choosePlaceCity(${i})">${esc(c.name)}</button>`).join('')}</div>` : '<p class="tiny">这里还没有收录城市，可以直接写一个名字。</p>'}
+    <div class="row mt">
+      <input id="custom-city" class="input" placeholder="自己填写城市名" maxlength="24">
+      <button class="btn primary" onclick="chooseCustomCity()">添加</button>
+    </div>
+    <p class="tiny">没收录的城市会先标在${picker.region === 'china' ? '这个省' : '这个国家'}附近，之后可以拖动图钉。</p>`);
+}
+function choosePlaceCity(i) {
+  const picker = placePicker;
+  const city = picker && picker.cities && picker.cities[i];
+  if (!city) return;
+  const label = picker.region === 'china' ? `${city.name} · ${picker.place}` : `${city.name} · ${picker.place}`;
+  addFootprint({
+    name: label,
+    city: city.name,
+    province: picker.province || '',
+    country: picker.region === 'china' ? '中国' : picker.place,
+    lat: city.lat,
+    lng: city.lng,
+    region: picker.region,
+    approx: false,
+  });
+}
+function chooseCustomCity() {
+  const picker = placePicker;
+  const name = val('custom-city');
+  if (!picker || !name) { toast('先写一个城市名'); return; }
+  addFootprint({
+    name: `${name} · ${picker.place}`,
+    city: name,
+    province: picker.province || '',
+    country: picker.region === 'china' ? '中国' : picker.place,
+    lat: Math.round((Number(picker.lat) + 0.25) * 1000) / 1000,
+    lng: Math.round((Number(picker.lng) + 0.25) * 1000) / 1000,
+    region: picker.region,
+    approx: true,
+  });
+}
+function addFootprint(info) {
+  state.public.footprints.push({
+    id: uid('f'),
+    region: info.region === 'china' ? 'china' : 'world',
+    name: info.name,
+    city: info.city || '',
+    province: info.province || '',
+    country: info.country || '',
+    lat: info.lat,
+    lng: info.lng,
+    approx: !!info.approx,
+    date: todayStr(),
+    status: val('fp-quick-status') === 'plan' ? 'plan' : 'visited',
+    note: '',
+    album: '',
+    photos: [],
+    by: session.userId,
+  });
+  state.ui.mapRegion = info.region === 'china' ? 'china' : 'world';
+  save();
+  closeModal();
+  render();
+  toast('足迹已标上', 'ok');
 }
 function viewMap() {
   const region = state.ui.mapRegion === 'world' ? 'world' : 'china';
-  const M = MAPS[region];
   const all = state.public.footprints;
   const pins = all.filter((f) => f.region === region);
-  const home = HOME[region];
   const visited = pins.filter((f) => f.status === 'visited').sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-  const latest = visited[0];
   const sorted = pins.slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const home = homePin();
   return `
   <div class="row between wrap-row">
     <div class="pill-tabs no-scrollbar" style="padding:0">
       <button class="${region === 'china' ? 'on' : ''}" onclick="setMapRegion('china')">🇨🇳 中国</button>
       <button class="${region === 'world' ? 'on' : ''}" onclick="setMapRegion('world')">🌏 世界</button>
     </div>
-    <button class="btn ${mapAdding ? 'red' : 'primary'}" onclick="mapToggleAdd()">${mapAdding ? '取消添加' : '📍 添加足迹'}</button>
+    ${region === 'china' ? '<button class="btn primary" onclick="openChinaProvinces()">选择省份</button>' : '<button class="btn" onclick="openChinaProvinces()">中国省市</button>'}
   </div>
   <div class="row wrap-row mt"><span class="chip green">已去过 ${visited.length} 处</span><span class="chip blue">计划中 ${pins.length - visited.length} 处</span><span class="chip gray">全部足迹 ${all.length}</span></div>
-  <div class="map-box ${region} ${mapAdding ? 'adding' : ''} mt" id="map-box" onclick="mapClick(event)">
-    <svg class="land" viewBox="0 0 ${M.w} ${M.h}" aria-label="${region === 'china' ? '中国地图' : '世界地图'}"><path d="${M.d}"/></svg>
-    <svg class="arcs" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-      ${pins.map((p) => `<path class="flight-arc ${p.status === 'plan' ? 'plan' : ''}" d="${arcPath(home, p)}"/>`).join('')}
-    </svg>
-    <div class="pin home" style="left:${home.x}%;top:${home.y}%" title="${HOME.name}">🏠</div>
-    ${pins.map((p) => `<button class="pin ${p.status === 'plan' ? 'plan' : ''} ${p.status === 'plan' || p === latest ? 'pin-pulse' : ''}" style="left:${clamp(p.x, 0, 100)}%;top:${clamp(p.y, 0, 100)}%" onclick="event.stopPropagation();footprintOpen('${p.id}')" aria-label="${esc(p.name)}"><span class="pin-label">${esc(p.name)}</span>${p.status === 'plan' ? '🚩' : '📍'}<span class="dot"></span></button>`).join('')}
-  </div>
-  <p class="tiny">📍 去过 · 🚩 计划中 · 🏠 家。地图轮廓：Natural Earth（公有领域），仅作示意。</p>
+  <div id="fp-map" class="mt" role="application" aria-label="${region === 'china' ? '中国足迹地图' : '世界足迹地图'}"></div>
+  <p class="tiny">点国家（中国再点省份）选择城市，也可以自己填写。🏠 ${esc(home.name || '成都（出发地）')}。图钉可以拖动。轮廓来自 Natural Earth（公有领域），用 Leaflet 绘制，不需要密钥，断网也能看。</p>
   <div class="card mt">
     <div class="card-title"><h3>${region === 'china' ? '国内' : '国外'}足迹</h3></div>
-    ${sorted.length ? `<ul class="list">${sorted.map((p) => `<li style="cursor:pointer" onclick="footprintOpen('${p.id}')"><span style="font-size:24px">${p.status === 'plan' ? '🚩' : '📍'}</span><div class="grow"><b>${esc(p.name)}</b><div class="tiny">${fmtFullDate(p.date)} · ${p.photos.length} 张照片${safeUrl(p.album) ? ' · 有相册' : ''}</div></div><span class="chip ${p.status === 'plan' ? 'blue' : 'green'}">${p.status === 'plan' ? '计划中' : '去过'}</span></li>`).join('')}</ul>` : '<div class="empty"><span class="e-icon">🗺️</span>点"添加足迹"，在地图上标记去过的地方</div>'}
+    ${sorted.length ? `<ul class="list">${sorted.map((p) => `<li style="cursor:pointer" onclick="footprintOpen('${p.id}')"><span style="font-size:24px">${p.status === 'plan' ? '🚩' : '📍'}</span><div class="grow"><b>${esc(p.name)}</b><div class="tiny">${fmtFullDate(p.date)} · ${(p.photos || []).length} 张照片${safeUrl(p.album) ? ' · 有相册' : ''}${p.approx ? ' · 位置大约' : ''}</div></div><span class="chip ${p.status === 'plan' ? 'blue' : 'green'}">${p.status === 'plan' ? '计划中' : '去过'}</span></li>`).join('')}</ul>` : '<div class="empty"><span class="e-icon">🗺️</span>在地图上点一个地方，记下你们去过的城市</div>'}
   </div>`;
 }
-function footprintForm(id, x, y) {
-  const f = id ? state.public.footprints.find((p) => p.id === id) : { name: '', status: 'visited', date: todayStr(), note: '', album: '' };
+function footprintForm(id) {
+  const f = state.public.footprints.find((p) => p.id === id);
   if (!f) return;
-  openModal(`${modalHead(id ? '✏️ 编辑足迹' : '📍 新足迹')}
+  openModal(`${modalHead('✏️ 编辑足迹')}
   <div class="stack">
     <label class="field">地点名称<input id="fp-name" class="input" value="${esc(f.name)}" placeholder="如：杭州西湖"></label>
     <div class="grid-2">
       <label class="field">状态<select id="fp-status" class="input"><option value="visited" ${f.status === 'visited' ? 'selected' : ''}>📍 去过</option><option value="plan" ${f.status === 'plan' ? 'selected' : ''}>🚩 计划中</option></select></label>
-      <label class="field">日期<input id="fp-date" type="date" class="input" value="${esc(f.date)}"></label>
+      <label class="field">日期<input id="fp-date" type="date" class="input" value="${esc((f.date || '').slice(0, 10))}"></label>
     </div>
     <label class="field">游记 / 备注<textarea id="fp-note" class="input" placeholder="记下好玩的事">${esc(f.note)}</textarea></label>
     <label class="field">相册链接（可选，https://…）<input id="fp-album" class="input" value="${esc(f.album)}" placeholder="https://"></label>
-    <button class="btn primary block" onclick="footprintSave(${id ? `'${id}'` : 'null'}, ${x ?? 'null'}, ${y ?? 'null'})">保存</button>
+    <button class="btn primary block" onclick="footprintSave('${id}')">保存</button>
   </div>`);
 }
-function footprintSave(id, x, y) {
+function footprintSave(id) {
+  const item = state.public.footprints.find((p) => p.id === id);
+  if (!item) return;
   const name = val('fp-name');
   if (!name) { toast('请填写地点名称'); return; }
   const album = val('fp-album');
   if (album && !safeUrl(album)) { toast('相册链接需要以 http:// 或 https:// 开头'); return; }
-  const prev = id ? state.public.footprints.find((p) => p.id === id) : null;
-  const data = { name, status: val('fp-status') === 'plan' ? 'plan' : 'visited', date: val('fp-date') || (prev ? prev.date : ''), note: val('fp-note'), album };
-  if (id) {
-    Object.assign(state.public.footprints.find((p) => p.id === id), data);
-  } else {
-    state.public.footprints.push({ id: uid('f'), region: state.ui.mapRegion, x, y, photos: [], by: session.userId, ...data });
-  }
+  Object.assign(item, { name, status: val('fp-status') === 'plan' ? 'plan' : 'visited', date: val('fp-date') || item.date, note: val('fp-note'), album });
   save(); closeModal(); render();
   toast('足迹已保存', 'ok');
 }
@@ -458,10 +813,11 @@ function footprintOpen(id) {
   openModal(`${modalHead(`${f.status === 'plan' ? '🚩' : '📍'} ${esc(f.name)}`)}
     <div class="row wrap-row"><span class="chip ${f.status === 'plan' ? 'blue' : 'green'}">${f.status === 'plan' ? '计划中' : '去过'}</span><span class="small muted">${fmtFullDate(f.date)}</span></div>
     <p>${f.note ? esc(f.note) : '<span class="muted">还没有写游记</span>'}</p>
+    ${f.approx ? '<p class="tiny">这个位置是大约标的，可以在地图上拖动图钉。</p>' : ''}
     ${album ? `<p><a href="${esc(album)}" target="_blank" rel="noopener noreferrer">🖼️ 打开相册链接 ↗</a></p>` : ''}
     <div class="thumbs">
-      ${f.photos.map((ph, i) => `<div class="thumb"><button style="all:unset;display:block;width:100%;height:100%;cursor:zoom-in" onclick="footprintPhotoView('${f.id}', ${i})" aria-label="查看照片"><img src="${safeImg(ph)}" alt="${esc(f.name)}"></button><button class="x" aria-label="删除" onclick="footprintPhotoDel('${f.id}', ${i})">✕</button></div>`).join('')}
-      ${f.photos.length < 6 ? `<label class="upload-tile"><b>📷</b>加照片<input type="file" accept="image/*" class="sr-only" onchange="handleImageInput(this, 'footprintPhotoAdd', '${f.id}')"></label>` : ''}
+      ${(f.photos || []).map((ph, i) => `<div class="thumb"><button style="all:unset;display:block;width:100%;height:100%;cursor:zoom-in" onclick="footprintPhotoView('${f.id}', ${i})" aria-label="查看照片"><img src="${safeImg(ph)}" alt="${esc(f.name)}"></button><button class="x" aria-label="删除" onclick="footprintPhotoDel('${f.id}', ${i})">✕</button></div>`).join('')}
+      ${(f.photos || []).length < 6 ? `<label class="upload-tile"><b>📷</b>加照片<input type="file" accept="image/*" class="sr-only" onchange="handleImageInput(this, 'footprintPhotoAdd', '${f.id}')"></label>` : ''}
     </div>
     <div class="row mt"><button class="btn grow" onclick="footprintForm('${f.id}')">✏️ 编辑</button><button class="btn red" onclick="footprintDelete('${f.id}')">删除</button></div>`);
 }

@@ -42,29 +42,49 @@ function viewNews() {
   <p class="tiny center">示例资讯：内容为演示用的虚构摘要，可在 <code>assets/data.js</code> 的 DAILY_NEWS 中替换为你自己的订阅源。</p>`;
 }
 
-/* ================= 创业笔记 ================= */
-function setStartupSection(s) { state.ui.startupSection = s; save(); render(); }
+/* ================= 创业笔记（爸爸、妈妈各自一本，互不读写） ================= */
+function startupBook() {
+  const id = session.userId;
+  if (id !== 'dad' && id !== 'mom') return emptyStartupBook();
+  if (!state.parents.startupByUser) state.parents.startupByUser = { dad: emptyStartupBook(), mom: emptyStartupBook() };
+  if (!state.parents.startupByUser[id]) state.parents.startupByUser[id] = emptyStartupBook();
+  const book = state.parents.startupByUser[id];
+  if (!Array.isArray(book.notes)) book.notes = [];
+  if (!Array.isArray(book.ledger)) book.ledger = [];
+  if (!Array.isArray(book.bookmarks)) book.bookmarks = [];
+  return book;
+}
+function startupSection() {
+  if (!state.ui.startupSectionByUser) state.ui.startupSectionByUser = {};
+  const cur = state.ui.startupSectionByUser[session.userId];
+  return cur || 'notes';
+}
+function setStartupSection(s) {
+  if (!state.ui.startupSectionByUser) state.ui.startupSectionByUser = {};
+  state.ui.startupSectionByUser[session.userId] = s;
+  save(); render();
+}
 function noteAdd() {
   const text = val('note-text');
   if (!text) return;
-  state.parents.startup.notes.unshift({ id: uid('n'), text, at: Date.now(), by: session.userId });
+  startupBook().notes.unshift({ id: uid('n'), text, at: Date.now(), by: session.userId });
   save(); render();
 }
 function noteDel(id) {
   if (!confirm('删除这条笔记？')) return;
-  const s = state.parents.startup;
+  const s = startupBook();
   s.notes = s.notes.filter((x) => x.id !== id);
   save(); render();
 }
 function ledgerAdd() {
   const amount = parseFloat(val('lg-amount'));
   if (!(amount > 0)) { toast('请输入正确的金额'); return; }
-  state.parents.startup.ledger.unshift({ id: uid('l'), type: val('lg-type') === 'in' ? 'in' : 'out', amount: Math.round(amount * 100) / 100, cat: val('lg-cat') || '其他', note: val('lg-note'), date: val('lg-date') || todayStr() });
+  startupBook().ledger.unshift({ id: uid('l'), type: val('lg-type') === 'in' ? 'in' : 'out', amount: Math.round(amount * 100) / 100, cat: val('lg-cat') || '其他', note: val('lg-note'), date: val('lg-date') || todayStr() });
   save(); render();
 }
 function ledgerDel(id) {
   if (!confirm('删除这笔记录？')) return;
-  const s = state.parents.startup;
+  const s = startupBook();
   s.ledger = s.ledger.filter((x) => x.id !== id);
   save(); render();
 }
@@ -72,17 +92,18 @@ function bookmarkAdd() {
   const title = val('bm-title');
   const url = val('bm-url');
   if (!title || !safeUrl(url)) { toast('请填写标题和以 https:// 开头的链接'); return; }
-  state.parents.startup.bookmarks.unshift({ id: uid('b'), title, url, note: val('bm-note') });
+  startupBook().bookmarks.unshift({ id: uid('b'), title, url, note: val('bm-note') });
   save(); render();
 }
 function bookmarkDel(id) {
-  const s = state.parents.startup;
+  const s = startupBook();
   s.bookmarks = s.bookmarks.filter((x) => x.id !== id);
   save(); render();
 }
 function viewStartup() {
-  const sec = state.ui.startupSection;
-  const S = state.parents.startup;
+  if (session.userId !== 'dad' && session.userId !== 'mom') return '<div class="empty">这是爸爸妈妈各自的创业记录</div>';
+  const sec = startupSection();
+  const S = startupBook();
   const inc = S.ledger.filter((l) => l.type === 'in').reduce((a, l) => a + l.amount, 0);
   const out = S.ledger.filter((l) => l.type === 'out').reduce((a, l) => a + l.amount, 0);
   const tabs = [['notes', '📝 笔记'], ['ledger', '💰 账本'], ['bookmarks', '🔖 收藏']];
@@ -116,7 +137,7 @@ function viewStartup() {
     <div class="mt">${S.notes.length ? S.notes.map((n) => `<div class="card mb"><div style="white-space:pre-wrap">${esc(n.text)}</div><div class="row between mt"><span class="tiny">${esc(userName(n.by))} · ${fmtDateTime(n.at)}</span><button class="btn sm ghost" onclick="noteDel('${n.id}')">删除</button></div></div>`).join('') : '<div class="card empty">还没有笔记</div>'}</div>`;
   }
   return `
-  <div class="hero"><div class="small" style="opacity:.85">🚀 妈妈的创业小本本</div><h2>${S.notes.length} 条笔记 · 结余 ${money(inc - out)}</h2></div>
+  <div class="hero"><div class="small" style="opacity:.85">🚀 ${esc(me().name)}的创业小本本</div><h2>${S.notes.length} 条笔记 · 结余 ${money(inc - out)}</h2><p class="tiny" style="opacity:.85">只显示你自己的笔记、账本和收藏。</p></div>
   <div class="pill-tabs no-scrollbar mt">${tabs.map(([k, n]) => `<button class="${sec === k ? 'on' : ''}" onclick="setStartupSection('${k}')">${n}</button>`).join('')}</div>
   ${body}`;
 }
@@ -127,7 +148,7 @@ function parentPoints(kidId, delta) {
   const reason = val('pr-' + kidId) || (delta > 0 ? '爸妈奖励' : '扣分');
   addPoints(kidId, delta, reason);
   save();
-  toast(`${USERS[kidId].name} ${delta > 0 ? '+' : ''}${delta} 积分`, 'ok');
+  toast(`${userName(kidId)} ${delta > 0 ? '+' : ''}${delta} 积分`, 'ok');
   render();
 }
 function parentPiggy(kidId, sign) {
@@ -178,7 +199,7 @@ function viewKidsAdmin() {
   </div>
   <div class="grid-2 mt">
     ${KID_IDS.map((id) => {
-      const u = USERS[id];
+      const u = person(id);
       const k = state.kids[id];
       const lv = levelInfo(k.xp);
       const today = k.practice.history[todayStr()] || 0;

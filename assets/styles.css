@@ -314,3 +314,46 @@ input[type=range] { width: 100%; accent-color: var(--brand); height: 32px; }
 .recipe-card .body { padding: 12px 14px; }
 .footer-note { text-align: center; color: var(--muted); font-size: 12px; margin: 30px 0 10px; }
 .offline-flag { position: fixed; top: 0; left: 0; right: 0; background: #3a2a1f; color: #fff; font-size: 13px; text-align: center; padding: 3px; z-index: 120; }
+
+/* ---------- travel ---------- */
+.iti-day { margin-top: 8px; }
+.iti-day + .iti-day { border-top: 1px dashed var(--line); padding-top: 8px; }
+
+/* ---------- footprints ---------- */
+#fp-map { height: 460px; border-radius: 18px; background: #b9dff3; border: 1px solid #c5dff0; z-index: 1; }
+@media (max-width: 640px) { #fp-map { height: 340px; } }
+.leaflet-container { font-family: inherit; background: #b9dff3; }
+.leaflet-div-icon.fp-marker { background: transparent; border: none; }
+.fp-marker .fp-emoji { font-size: 22px; line-height: 1; filter: drop-shadow(0 1px 1px rgba(0,0,0,.28)); }
+.fp-marker .fp-label { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); white-space: nowrap; font-size: 11px; font-weight: 700; background: rgba(255,255,255,.92); padding: 0 5px; border-radius: 6px; color: var(--ink); }
+.fp-arc { fill: none; stroke: #e8602c; stroke-width: 2; stroke-dasharray: 6 8; animation: dash 1.6s linear infinite; }
+.fp-arc.plan { stroke: #3b7dd8; }
+.choice-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.choice-grid .btn { min-height: 44px; }
+
+/* ---------- thinking & language ---------- */
+.answer-line { max-width: 280px; margin: 0 auto 12px; text-align: center; font-size: 28px; font-weight: 800; }
+.think-pad { grid-template-columns: repeat(4, 1fr); max-width: 420px; }
+.word-card { padding: 12px 0; border-bottom: 1px dashed var(--line); }
+.word-card:last-child { border-bottom: none; }
+.vocab-card { text-align: center; }
+.vocab-word { font-size: 48px; font-weight: 900; letter-spacing: 1px; margin: 8px 0 0; }
+.vocab-card .ex { font-size: 18px; margin: 8px 0 0; }
+.diff-btn.done { background: #f3fbf6; }
+
+/* ---------- puzzles ---------- */
+.puzzle-card { text-align: left; cursor: pointer; }
+.puzzle-card:disabled { opacity: .55; cursor: not-allowed; }
+.puzzle-time { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; }
+.board-2048 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; width: min(360px, 100%); margin: 0 auto; background: #c4a484; padding: 10px; border-radius: 16px; touch-action: none; }
+.t2048 { aspect-ratio: 1; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 26px; background: #efe0cf; color: #6a4a32; }
+.t2 { background: #f7e7c6; } .t4 { background: #f6d7a4; } .t8 { background: #f2b56b; color: #fff; }
+.t16 { background: #ee8f45; color: #fff; } .t32 { background: #e86b3a; color: #fff; } .t64 { background: #e24b32; color: #fff; }
+.t128 { background: #f0c85a; color: #fff; font-size: 22px; } .t256 { background: #efc03a; color: #fff; font-size: 22px; }
+.t512 { background: #e8a928; color: #fff; font-size: 22px; } .t1024 { background: #d98b16; color: #fff; font-size: 18px; }
+.t2048, .t4096, .t8192 { background: #2f9e66; color: #fff; font-size: 18px; }
+.pad-2048 { grid-template-columns: repeat(3, 72px); justify-content: center; max-width: 240px; margin-left: auto; margin-right: auto; }
+.mem-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; max-width: 360px; margin: 0 auto; }
+.mem-card { aspect-ratio: 1; border: none; border-radius: 14px; background: #3b7dd8; color: #fff; font-size: 28px; font-weight: 800; box-shadow: 0 4px 0 #2a5ea6; }
+.mem-card.up { background: #fff7ea; color: inherit; box-shadow: 0 4px 0 #f0dfcb; }
+.mem-card.done { background: #e7f6ee; box-shadow: 0 4px 0 #b7e0c8; }

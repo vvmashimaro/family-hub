@@ -14,11 +14,147 @@ function mergeDefaults(saved, defaults) {
   return out;
 }
 
+function emptyStartupBook() {
+  return { notes: [], ledger: [], bookmarks: [] };
+}
+function addDaysStr(dateStr, days) {
+  const d = parseLocal(dateStr) || new Date();
+  d.setDate(d.getDate() + days);
+  return todayStr(d);
+}
+function xyToLatLng(region, x, y) {
+  const px = Number(x);
+  const py = Number(y);
+  if (region === 'china') {
+    return {
+      lng: Math.round((72 + (px / 100) * 64) * 1000) / 1000,
+      lat: Math.round((55 - (py / 100) * 39) * 1000) / 1000,
+    };
+  }
+  return {
+    lng: Math.round((-180 + (px / 100) * 360) * 1000) / 1000,
+    lat: Math.round((84 - (py / 100) * 142) * 1000) / 1000,
+  };
+}
+function migrateItinerary(trip) {
+  if (!trip || typeof trip !== 'object') return;
+  if (!trip.id) trip.id = 'trip-srilanka';
+  if (!Array.isArray(trip.files)) trip.files = [];
+  if (!Array.isArray(trip.itinerary)) trip.itinerary = [];
+  if (trip.itinerary.length && typeof trip.itinerary[0] === 'string') {
+    const start = trip.start || todayStr();
+    trip.itinerary = trip.itinerary.map((line, i) => {
+      const text = String(line);
+      const m = text.match(/第\s*(\d+)/);
+      const offset = m ? Math.max(0, parseInt(m[1], 10) - 1) : i;
+      const title = text
+        .replace(/^第\s*\d+\s*[–\-到至~]\s*\d+\s*天[：:]\s*/, '')
+        .replace(/^第\s*\d+\s*天[：:]\s*/, '')
+        .trim() || text;
+      return { id: 'iti-old-' + i, date: addDaysStr(start, offset), time: '', title, note: '' };
+    });
+  }
+}
+/** 把旧存档补成现在的结构。只在读取时跑一次，结果会写回 localStorage。 */
+function migrateState(s) {
+  if (!isPlainObject(s)) return s;
+  if (!isPlainObject(s.profiles)) s.profiles = {};
+  USER_ORDER.forEach((id) => {
+    const base = USERS[id];
+    if (!base) return;
+    if (!isPlainObject(s.profiles[id])) {
+      s.profiles[id] = { name: base.name, tagline: base.tagline, avatar: base.avatar, nick: '', pin: INITIAL_PIN };
+    }
+    const p = s.profiles[id];
+    if (!p.name) p.name = base.name;
+    if (!p.tagline) p.tagline = base.tagline;
+    if (!p.avatar) p.avatar = base.avatar;
+    if (p.nick == null) p.nick = '';
+    const pin = String(p.pin || '');
+    if (!/^\d{6}$/.test(pin) || RETIRED_DEMO_PINS.includes(pin)) p.pin = INITIAL_PIN;
+  });
+
+  if (!isPlainObject(s.public)) s.public = {};
+  if (!isPlainObject(s.public.trip)) s.public.trip = {};
+  migrateItinerary(s.public.trip);
+  if (!Array.isArray(s.public.footprints)) s.public.footprints = [];
+  s.public.footprints.forEach((f) => {
+    if (!f || typeof f !== 'object') return;
+    if ((f.lat == null || f.lng == null) && f.x != null && f.y != null) {
+      const ll = xyToLatLng(f.region === 'china' ? 'china' : 'world', f.x, f.y);
+      f.lat = ll.lat;
+      f.lng = ll.lng;
+    }
+  });
+  if (!isPlainObject(s.public.home) || s.public.home.lat == null || s.public.home.lng == null) {
+    s.public.home = { name: '成都（出发地）', lat: 30.67, lng: 104.066 };
+  }
+
+  if (isPlainObject(s.kids)) {
+    Object.keys(s.kids).forEach((id) => {
+      const k = s.kids[id];
+      if (!isPlainObject(k) || !isPlainObject(k.cheer)) return;
+      const c = k.cheer;
+      if (!Array.isArray(c.events)) {
+        c.events = [];
+        if (c.eventName) {
+          c.events.push({
+            id: 'ev-legacy',
+            kind: /比赛|锦标赛|联赛/.test(String(c.eventName)) ? 'competition' : 'performance',
+            name: c.eventName,
+            date: c.eventDate || '',
+            note: '',
+          });
+        }
+      }
+      if (!Array.isArray(c.drills)) {
+        c.drills = [
+          { id: 'dr-jump', name: '跳跃', count: 0 },
+          { id: 'dr-turn', name: '转体', count: 0 },
+          { id: 'dr-dance', name: '舞蹈动作', count: 0 },
+        ];
+      }
+    });
+  }
+
+  if (!isPlainObject(s.parents)) s.parents = {};
+  if (!isPlainObject(s.parents.startupByUser)) {
+    const shared = isPlainObject(s.parents.startup) ? s.parents.startup : {};
+    const dad = emptyStartupBook();
+    const mom = emptyStartupBook();
+    (Array.isArray(shared.notes) ? shared.notes : []).forEach((n) => {
+      if (n && n.by === 'dad') dad.notes.push(n);
+      else if (n) mom.notes.push(n);
+    });
+    // 旧版账本和收藏没有归属字段，页面标题是「妈妈的创业小本本」，因此整本交给妈妈，不复制给爸爸。
+    mom.ledger = Array.isArray(shared.ledger) ? shared.ledger.slice() : [];
+    mom.bookmarks = Array.isArray(shared.bookmarks) ? shared.bookmarks.slice() : [];
+    s.parents.startupByUser = { dad, mom };
+  }
+  delete s.parents.startup;
+  ['dad', 'mom'].forEach((id) => {
+    if (!isPlainObject(s.parents.startupByUser[id])) s.parents.startupByUser[id] = emptyStartupBook();
+    const book = s.parents.startupByUser[id];
+    if (!Array.isArray(book.notes)) book.notes = [];
+    if (!Array.isArray(book.ledger)) book.ledger = [];
+    if (!Array.isArray(book.bookmarks)) book.bookmarks = [];
+  });
+
+  if (!isPlainObject(s.playtime)) s.playtime = {};
+  if (!isPlainObject(s.puzzleBest)) s.puzzleBest = {};
+  s.version = 2;
+  return s;
+}
+
 function loadState() {
   const raw = localStorage.getItem(STORAGE_KEY);
   if (!raw) return clone(DEFAULT_STATE);
   try {
-    return mergeDefaults(JSON.parse(raw), DEFAULT_STATE);
+    const parsed = JSON.parse(raw);
+    if (!isPlainObject(parsed)) throw new Error('bad');
+    const next = mergeDefaults(migrateState(parsed), DEFAULT_STATE);
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); } catch (_) { /* 空间不足时先用内存里的新结构 */ }
+    return next;
   } catch (e) {
     console.warn('本地数据损坏，已备份并恢复演示数据', e);
     try { localStorage.setItem(STORAGE_KEY + '_BROKEN', raw); } catch (_) { /* ignore */ }
@@ -40,14 +176,54 @@ function save() {
 }
 
 function resetDemoData() {
-  if (!confirm('确定要重置所有演示数据吗？\n所有本机记录（积分、照片、待办等）都会被清空。')) return;
+  if (!confirm('确定要重置所有演示数据吗？\n所有本机记录（积分、照片、待办、旅行附件等）都会被清空。')) return;
   stopAllTimers();
   localStorage.removeItem(STORAGE_KEY);
   state = clone(buildDefaultState());
   save();
+  idbClear().catch(() => { /* 没有附件时忽略 */ });
   closeModal();
   toast('已恢复演示数据', 'ok');
   render();
+}
+
+/* ================= 旅行附件（只存在本机 IndexedDB） ================= */
+const FILE_DB = 'FAMILY_HUB_PRO_FILES';
+const FILE_STORE = 'files';
+
+function idbOpen() {
+  return new Promise((resolve, reject) => {
+    if (!window.indexedDB) { reject(new Error('这台浏览器不能在本地保存文件')); return; }
+    const req = indexedDB.open(FILE_DB, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(FILE_STORE)) {
+        const os = db.createObjectStore(FILE_STORE, { keyPath: 'id' });
+        os.createIndex('tripId', 'tripId', { unique: false });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('打不开本地文件库'));
+  });
+}
+function idbStore(mode, fn) {
+  return idbOpen().then((db) => new Promise((resolve, reject) => {
+    const tx = db.transaction(FILE_STORE, mode);
+    const req = fn(tx.objectStore(FILE_STORE));
+    tx.oncomplete = () => resolve(req ? req.result : undefined);
+    tx.onerror = () => reject(tx.error || new Error('保存文件失败'));
+    tx.onabort = () => reject(tx.error || new Error('保存文件失败'));
+  }));
+}
+function idbPut(rec) { return idbStore('readwrite', (store) => store.put(rec)); }
+function idbGet(id) { return idbStore('readonly', (store) => store.get(id)); }
+function idbDel(id) { return idbStore('readwrite', (store) => store.delete(id)); }
+function idbClear() { return idbStore('readwrite', (store) => store.clear()); }
+function fileSizeLabel(n) {
+  const v = Number(n) || 0;
+  if (v < 1024) return v + ' B';
+  if (v < 1048576) return (v / 1024).toFixed(1) + ' KB';
+  return (v / 1048576).toFixed(1) + ' MB';
 }
 
 /* ================= 小工具 ================= */
@@ -66,6 +242,35 @@ function uid(prefix = 'id') { return prefix + Date.now().toString(36) + Math.ran
 function todayStr(d = new Date()) {
   const p = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+/** 家庭作息按北京时间换日：益智时间、每日单词、每日应用题都用这一天。 */
+function shanghaiToday(d = new Date()) {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  } catch (e) {
+    return todayStr(d);
+  }
+}
+function hashStr(s) {
+  let h = 2166136261;
+  const text = String(s);
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+function seededShuffle(arr, seed) {
+  const a = arr.slice();
+  let h = hashStr(seed);
+  for (let i = a.length - 1; i > 0; i--) {
+    h = (Math.imul(h, 1664525) + 1013904223) >>> 0;
+    const j = h % (i + 1);
+    const tmp = a[i];
+    a[i] = a[j];
+    a[j] = tmp;
+  }
+  return a;
 }
 function parseLocal(s) {
   if (!s) return null;
@@ -103,7 +308,24 @@ function dtInputValue(s) {
   const v = String(s || '');
   return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v + 'T00:00' : v;
 }
-function userName(id) { return USERS[id] ? USERS[id].name : (id || '某人'); }
+function person(id) {
+  const base = USERS[id];
+  if (!base) return null;
+  const p = (state && state.profiles && state.profiles[id]) || {};
+  const pin = String(p.pin || '');
+  return {
+    ...base,
+    name: p.name || base.name,
+    tagline: p.tagline || base.tagline,
+    avatar: p.avatar || base.avatar,
+    nick: p.nick || '',
+    pin: /^\d{6}$/.test(pin) ? pin : INITIAL_PIN,
+  };
+}
+function userName(id) {
+  const p = person(id);
+  return p ? p.name : (id || '某人');
+}
 function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
 function val(id) { const el = document.getElementById(id); return el ? el.value.trim() : ''; }
 function money(n) { return '¥' + (Math.round(n * 100) / 100).toLocaleString('zh-CN'); }
@@ -246,7 +468,7 @@ function getLock() {
 function setLock(l) { sessionStorage.setItem(LOCK_KEY, JSON.stringify(l)); }
 
 function renderLogin() {
-  const u = login.selected ? USERS[login.selected] : null;
+  const u = login.selected ? person(login.selected) : null;
   const lock = getLock();
   const locked = lock.until > Date.now();
   return `
@@ -256,12 +478,13 @@ function renderLogin() {
     <p class="sub">选一个头像，输入 6 位 PIN 进入你的空间</p>
     <div class="avatar-grid">
       ${USER_ORDER.map((id) => {
-        const x = USERS[id];
+        const x = person(id);
+        const hint = x.pin === INITIAL_PIN ? `初始 PIN ${INITIAL_PIN}` : '已设置个人 PIN';
         return `<button class="avatar-btn ${login.selected === id ? 'on' : ''}" onclick="selectLoginUser('${id}')">
           <span class="avatar" style="background:${x.color}">${x.avatar}</span>
           <span class="name">${esc(x.name)}</span>
           <span class="tiny">${esc(x.tagline)}</span>
-          <span class="demo-pin">测试码 ${x.pin}</span>
+          <span class="demo-pin">${hint}</span>
         </button>`;
       }).join('')}
     </div>
@@ -278,7 +501,7 @@ function renderLogin() {
       </div>
     </div>` : ''}
     <div class="demo-banner">
-      🔓 这是公开演示版：上面的 PIN 都是<strong>测试码</strong>，所有数据只保存在本机浏览器（localStorage），不会上传。请勿填写真实密码或隐私信息。
+      新打开时，每个人的初始 PIN 都是 <strong>${INITIAL_PIN}</strong>。改过之后以 ⚙️ 设置里的为准，登录页不再显示新 PIN。数据只留在这台浏览器里，不会上传。
       <div class="mt"><button class="btn sm" onclick="resetDemoData()">↺ 重置演示数据</button></div>
     </div>
   </div>`;
@@ -309,7 +532,7 @@ function renderPinDots() {
   el.innerHTML = [0, 1, 2, 3, 4, 5].map((i) => `<i class="${i < login.buffer.length ? 'on' : ''}"></i>`).join('');
 }
 function checkPin() {
-  const u = USERS[login.selected];
+  const u = person(login.selected);
   if (!u) return;
   if (login.buffer === u.pin) {
     setLock({ tries: 0, until: 0 });
@@ -339,23 +562,24 @@ function doLogin(id) {
   login.selected = null;
   login.buffer = '';
   view.space = 'mine';
-  view.tab = { mine: USERS[id].defaultTab, public: 'trip' };
+  view.tab = { mine: person(id).defaultTab, public: 'todos' };
   state.ui.gameMode = null;
   save();
   playSuccess();
-  toast(`欢迎回来，${USERS[id].name}！`, 'ok');
+  toast(`欢迎回来，${person(id).name}！`, 'ok');
   render();
   window.scrollTo(0, 0);
 }
 function logout() {
   stopAllTimers();
+  save();
   session.userId = null;
   sessionStorage.removeItem(SESSION_KEY);
-  mathSession = null;
+  if (typeof clearKidSessions === 'function') clearKidSessions();
   closeModal();
   render();
 }
-function me() { return USERS[session.userId] || null; }
+function me() { return person(session.userId); }
 function isParent() { const u = me(); return !!u && u.role === 'parent'; }
 function isKid() { const u = me(); return !!u && u.role === 'kid'; }
 

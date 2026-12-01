@@ -324,7 +324,14 @@ function viewPractice() {
 }
 
 /* ================= 啦啦操（仅姐姐） ================= */
+let cheerDraft = null;
 function cheerData() { const k = kid(); return k && k.cheer; }
+function cheerEnsure(c) {
+  if (!c) return;
+  if (!Array.isArray(c.events)) c.events = [];
+  if (!Array.isArray(c.drills)) c.drills = [];
+  if (!Array.isArray(c.gear)) c.gear = [];
+}
 function cheerToggleGear(id) {
   const g = cheerData().gear.find((x) => x.id === id);
   if (g) { g.done = !g.done; save(); render(); }
@@ -355,36 +362,108 @@ function cheerSession(delta) {
   }
   save(); render();
 }
-function cheerEdit() {
+function cheerKindName(kind) { return kind === 'competition' ? '比赛' : '表演'; }
+function nextCheerEvent(events) {
+  const parsed = (events || []).map((e) => ({ e, t: parseLocal(e.date) })).filter((x) => x.t);
+  const now = new Date(); now.setHours(0, 0, 0, 0);
+  const future = parsed.filter((x) => x.t >= now).sort((a, b) => a.t - b.t);
+  if (future.length) return future[0].e;
+  parsed.sort((a, b) => b.t - a.t);
+  return parsed[0] ? parsed[0].e : null;
+}
+function cheerOpenEditor(id, kind) {
   const c = cheerData();
-  openModal(`${modalHead('✏️ 修改比赛信息')}
+  cheerEnsure(c);
+  const ev = id ? c.events.find((x) => x.id === id) : null;
+  cheerDraft = ev ? ev.id : '';
+  openModal(`${modalHead(ev ? '✏️ 修改' : '＋ 添加')}${cheerKindName(ev ? ev.kind : kind)}
     <div class="stack">
-      <label class="field">比赛名称<input id="ce-name" class="input" value="${esc(c.eventName)}"></label>
-      <label class="field">比赛时间<input id="ce-date" type="datetime-local" class="input" value="${esc(dtInputValue(c.eventDate))}"></label>
+      <label class="field">类型<select id="ce-kind" class="input">
+        <option value="competition" ${(ev ? ev.kind : kind) === 'competition' ? 'selected' : ''}>比赛</option>
+        <option value="performance" ${(ev ? ev.kind : kind) !== 'competition' ? 'selected' : ''}>表演</option>
+      </select></label>
+      <label class="field">名称<input id="ce-name" class="input" value="${esc(ev ? ev.name : '')}" placeholder="例如：冬季校园啦啦操展演"></label>
+      <label class="field">时间<input id="ce-date" type="datetime-local" class="input" value="${esc(ev ? dtInputValue(ev.date) : '')}"></label>
+      <label class="field">备注<textarea id="ce-note" class="input" placeholder="地点、要带的东西">${esc(ev ? ev.note || '' : '')}</textarea></label>
       <button class="btn primary block" onclick="cheerSave()">保存</button>
     </div>`);
 }
 function cheerSave() {
   const c = cheerData();
+  cheerEnsure(c);
   const name = val('ce-name');
   const date = val('ce-date');
   if (!name || !parseLocal(date)) { toast('请填写名称和时间'); return; }
-  c.eventName = name; c.eventDate = date;
+  const data = { kind: val('ce-kind') === 'competition' ? 'competition' : 'performance', name, date, note: val('ce-note') };
+  if (cheerDraft) {
+    const ev = c.events.find((x) => x.id === cheerDraft);
+    if (ev) Object.assign(ev, data);
+  } else c.events.push({ id: uid('ev'), ...data });
   save(); closeModal(); render();
+  toast('已保存', 'ok');
+}
+function cheerDelete(id) {
+  const c = cheerData();
+  const ev = c && c.events.find((x) => x.id === id);
+  if (!ev || !confirm(`删除这场${cheerKindName(ev.kind)}？`)) return;
+  c.events = c.events.filter((x) => x.id !== id);
+  save(); render();
+}
+function drillAdd() {
+  const name = val('drill-name');
+  const c = cheerData();
+  cheerEnsure(c);
+  if (!name) { toast('先写专项的名字'); return; }
+  if (c.drills.some((d) => d.name === name)) { toast('已经有这个专项了'); return; }
+  c.drills.push({ id: uid('dr'), name, count: 0 });
+  save(); render();
+}
+function drillDel(id) {
+  if (!confirm('删除这个专项练习？次数也会一起去掉。')) return;
+  const c = cheerData();
+  c.drills = c.drills.filter((d) => d.id !== id);
+  save(); render();
+}
+function drillInc(id, delta) {
+  const d = cheerData().drills.find((x) => x.id === id);
+  if (!d) return;
+  d.count = Math.max(0, (d.count || 0) + delta);
+  save(); render();
+}
+function cheerEventRow(ev) {
+  return `<li>
+    <span class="chip ${ev.kind === 'competition' ? 'red' : 'blue'}">${cheerKindName(ev.kind)}</span>
+    <div class="grow"><b>${esc(ev.name)}</b><div class="tiny">${fmtFullDate(ev.date)} ${esc((ev.date || '').slice(11, 16))}${ev.note ? ' · ' + esc(ev.note) : ''}</div></div>
+    <button class="btn sm" onclick="cheerOpenEditor('${ev.id}')">编辑</button>
+    <button class="icon-btn" aria-label="删除" onclick="cheerDelete('${ev.id}')">✕</button>
+  </li>`;
 }
 function viewCheer() {
   const c = cheerData();
   if (!c || !me().cheer) return `<div class="empty">这个页面只给姐姐用哦</div>`;
+  cheerEnsure(c);
   const ready = c.gear.filter((g) => g.done).length;
+  const next = nextCheerEvent(c.events);
+  const comps = c.events.filter((e) => e.kind === 'competition');
+  const shows = c.events.filter((e) => e.kind !== 'competition');
   return `
   <div class="hero purple">
-    <div class="row between"><div><div class="small" style="opacity:.85">📣 下一场比赛</div><h2>${esc(c.eventName)}</h2><div class="small" style="opacity:.85">${fmtFullDate(c.eventDate)} ${esc((c.eventDate || '').slice(11, 16))}</div></div>
-    <button class="btn sm" onclick="cheerEdit()">修改</button></div>
-    <div class="countdown mt" data-countdown="${esc(c.eventDate)}">${countdownHtml(c.eventDate)}</div>
+    ${next ? `<div class="row between"><div><div class="small" style="opacity:.85">📣 下一场${cheerKindName(next.kind)}</div><h2>${esc(next.name)}</h2><div class="small" style="opacity:.85">${fmtFullDate(next.date)} ${esc((next.date || '').slice(11, 16))}</div></div>
+      <button class="btn sm" onclick="cheerOpenEditor('${next.id}')">修改</button></div>
+      <div class="countdown mt" data-countdown="${esc(next.date)}">${countdownHtml(next.date)}</div>`
+      : `<h2>还没有比赛或表演</h2><p class="small" style="opacity:.9">可以自己添加，也可以删掉不需要的场次。</p>`}
+  </div>
+  <div class="row wrap-row mt">
+    <button class="btn primary" onclick="cheerOpenEditor('', 'competition')">＋ 添加比赛</button>
+    <button class="btn" onclick="cheerOpenEditor('', 'performance')">＋ 添加表演</button>
+  </div>
+  <div class="grid-2 mt">
+    <div class="card"><div class="card-title"><h3>比赛</h3><span class="tiny">${comps.length} 场</span></div>${comps.length ? `<ul class="list">${comps.map(cheerEventRow).join('')}</ul>` : '<p class="tiny">还没有比赛</p>'}</div>
+    <div class="card"><div class="card-title"><h3>表演</h3><span class="tiny">${shows.length} 场</span></div>${shows.length ? `<ul class="list">${shows.map(cheerEventRow).join('')}</ul>` : '<p class="tiny">还没有表演</p>'}</div>
   </div>
   <div class="grid-2 mt">
     <div class="kid-card">
-      <div class="card-title"><h3>🎒 装备清单</h3><span class="chip ${ready === c.gear.length ? 'green' : ''}">${ready}/${c.gear.length} 准备好</span></div>
+      <div class="card-title"><h3>🎒 装备清单</h3><span class="chip ${ready === c.gear.length && c.gear.length ? 'green' : ''}">${ready}/${c.gear.length} 准备好</span></div>
       <div class="progress green"><i style="width:${c.gear.length ? (ready / c.gear.length) * 100 : 0}%"></i></div>
       <ul class="list mt">${c.gear.map((g) => `
         <li><button class="check ${g.done ? 'on' : ''}" aria-label="勾选" onclick="cheerToggleGear('${g.id}')">${g.done ? '✓' : ''}</button>
@@ -392,193 +471,23 @@ function viewCheer() {
         <button class="icon-btn" aria-label="删除" onclick="cheerDelGear('${g.id}')">✕</button></li>`).join('')}</ul>
       <div class="row mt"><input id="gear-name" class="input" placeholder="还要带什么？" onkeydown="if(event.key==='Enter')cheerAddGear()"><button class="btn primary" onclick="cheerAddGear()">添加</button></div>
     </div>
-    <div class="kid-card center">
-      <h3>💪 训练次数</h3>
-      <div class="big-num mt" style="font-size:64px;color:var(--purple)">${c.sessions}</div>
-      <div class="muted">次训练已完成</div>
+    <div class="kid-card">
+      <h3 class="center">💪 训练次数</h3>
+      <div class="big-num mt center" style="font-size:64px;color:var(--purple)">${c.sessions}</div>
+      <div class="muted center">次训练已完成</div>
       <div class="row mt" style="justify-content:center">
         <button class="kid-btn gray" onclick="cheerSession(-1)" aria-label="撤销一次">−</button>
         <button class="kid-btn purple" onclick="cheerSession(1)">＋ 打卡一次</button>
       </div>
-      <p class="tiny mt">${c.sessionLog.length ? '最近一次：' + fmtDateTime(c.sessionLog[0]) : '每次训练完来打卡，+2 积分'}</p>
-    </div>
-  </div>`;
-}
-
-/* ================= 口算 ================= */
-let mathSession = null;
-const mathPick = {};
-
-function genQuestion(level) {
-  for (let tries = 0; tries < 500; tries++) {
-    const op = Math.random() < 0.5 ? '+' : '-';
-    const max = level.max;
-    let a, b;
-    if (op === '+') { a = rand(0, max); b = rand(0, max - a); } else { a = rand(0, max); b = rand(0, a); }
-    if (max > 10 && (a < 2 || b < 2)) continue;
-    const carry = op === '+' ? (a % 10) + (b % 10) >= 10 : a % 10 < b % 10;
-    if (level.carry === 'no' && carry) continue;
-    if (level.carry === 'yes' && !carry) continue;
-    if (level.key === 'add20_no' && Math.max(a, op === '+' ? a + b : a) < 10) continue;
-    if (level.key === 'add100_no' && (a < 10 || (op === '+' && b < 10))) continue;
-    if (level.key === 'add100_yes' && a < 20) continue;
-    return { a, b, op, ans: op === '+' ? a + b : a - b };
-  }
-  return { a: 1, b: 1, op: '+', ans: 2 };
-}
-function mathLevel(key) { return MATH_LEVELS.find((l) => l.key === key) || MATH_LEVELS[0]; }
-function mathSelected() {
-  const id = session.userId;
-  return mathPick[id] || (USERS[id].grade >= 3 ? 'add20_yes' : 'add10');
-}
-function mathSelect(key) { mathPick[session.userId] = key; render(); }
-function mathStart() {
-  const level = mathLevel(mathSelected());
-  const qs = [];
-  while (qs.length < MATH_QUESTION_COUNT) {
-    const q = genQuestion(level);
-    const last = qs[qs.length - 1];
-    if (last && last.a === q.a && last.b === q.b && last.op === q.op) continue;
-    qs.push(q);
-  }
-  getAudio();
-  clearInterval(mathSession && mathSession.handle);
-  mathSession = { kidId: session.userId, diff: level.key, qs, i: 0, input: '', mistakes: 0, startedAt: Date.now(), handle: setInterval(mathTick, 250), result: null };
-  render();
-}
-function mathElapsed() { return mathSession ? (Date.now() - mathSession.startedAt) / 1000 : 0; }
-function mathTick() {
-  const el = document.getElementById('math-clock');
-  if (el) el.textContent = formatTime(mathElapsed());
-}
-function mathKey(d) {
-  if (!mathSession || mathSession.result) return;
-  if (mathSession.input.length >= 3) return;
-  mathSession.input += d;
-  playTap();
-  updateMathDom();
-}
-function mathBack() {
-  if (!mathSession || mathSession.result) return;
-  mathSession.input = mathSession.input.slice(0, -1);
-  updateMathDom();
-}
-function mathSubmit() {
-  const s = mathSession;
-  if (!s || s.result || s.input === '') return;
-  const q = s.qs[s.i];
-  if (Number(s.input) === q.ans) {
-    beep(988, 0.08, 'triangle', 0.2);
-    s.i += 1;
-    s.input = '';
-    if (s.i >= s.qs.length) { mathFinish(); return; }
-    updateMathDom();
-  } else {
-    s.mistakes += 1;
-    s.input = '';
-    playError();
-    updateMathDom();
-    const box = document.getElementById('math-answer');
-    if (box) { box.classList.add('wrong', 'shake'); setTimeout(() => box.classList.remove('wrong', 'shake'), 450); }
-  }
-}
-function updateMathDom() {
-  const s = mathSession;
-  if (!s) return;
-  const q = s.qs[s.i];
-  const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-  set('math-q', `${q.a} ${q.op === '+' ? '+' : '−'} ${q.b} =`);
-  set('math-answer', s.input || '?');
-  set('math-idx', `${s.i + 1}/${s.qs.length}`);
-  set('math-miss', s.mistakes);
-  const bar = document.getElementById('math-bar');
-  if (bar) bar.style.width = (s.i / s.qs.length) * 100 + '%';
-}
-function mathFinish() {
-  const s = mathSession;
-  clearInterval(s.handle);
-  const sec = Math.max(1, Math.round(mathElapsed()));
-  const k = state.kids[s.kidId];
-  const rec = { sec, date: todayStr(), mistakes: s.mistakes };
-  const list = (k.mathRecords[s.diff] || []).concat([rec]);
-  list.sort((a, b) => a.sec - b.sec || a.mistakes - b.mistakes);
-  const rank = list.indexOf(rec);
-  k.mathRecords[s.diff] = list.slice(0, 3);
-  const pts = 5 + (s.mistakes === 0 ? 3 : 0);
-  addPoints(s.kidId, pts, `口算练习：${mathLevel(s.diff).name}`, 'system');
-  s.result = { sec, mistakes: s.mistakes, rank: rank < 3 ? rank : -1, pts };
-  save();
-  playSuccess();
-  render();
-}
-function mathQuit() {
-  if (mathSession && !mathSession.result && !confirm('现在退出，这次成绩不会保存哦。确定退出？')) return;
-  if (mathSession) clearInterval(mathSession.handle);
-  mathSession = null;
-  render();
-}
-document.addEventListener('keydown', (e) => {
-  if (!mathSession || mathSession.result || !session.userId) return;
-  if (document.getElementById('math-q') === null) return;
-  if (/^\d$/.test(e.key)) { mathKey(e.key); e.preventDefault(); }
-  else if (e.key === 'Backspace') { mathBack(); e.preventDefault(); }
-  else if (e.key === 'Enter') { mathSubmit(); e.preventDefault(); }
-});
-
-function viewMath() {
-  const k = kid();
-  const s = mathSession && mathSession.kidId === session.userId ? mathSession : null;
-  const medals = ['🥇', '🥈', '🥉'];
-  if (s && s.result) {
-    const r = s.result;
-    return `<div class="kid-card center">
-      <div style="font-size:64px">${r.rank === 0 ? '🏆' : r.mistakes === 0 ? '🌟' : '👏'}</div>
-      <h2>${r.rank === 0 ? '新纪录！' : r.rank > 0 ? `进入前三，第 ${r.rank + 1} 名！` : '完成啦！'}</h2>
-      <p class="muted">${esc(mathLevel(s.diff).name)} · ${s.qs.length} 题</p>
-      <div class="row mt" style="justify-content:center;gap:24px">
-        <div><div class="big-num">${formatTime(r.sec)}</div><div class="tiny">用时</div></div>
-        <div><div class="big-num">${r.mistakes}</div><div class="tiny">答错次数</div></div>
-        <div><div class="big-num" style="color:var(--brand)">+${r.pts}</div><div class="tiny">积分</div></div>
-      </div>
-      <div class="row mt" style="justify-content:center"><button class="kid-btn green" onclick="mathStart()">🔁 再来一次</button><button class="kid-btn gray" onclick="mathQuit()">返回</button></div>
-    </div>`;
-  }
-  if (s) {
-    const q = s.qs[s.i];
-    return `<div class="kid-card center">
-      <div class="row between"><span class="chip blue">第 <b id="math-idx">${s.i + 1}/${s.qs.length}</b> 题</span><span class="chip">⏱ <b id="math-clock" class="mono">${formatTime(mathElapsed())}</b></span><span class="chip red">错 <b id="math-miss">${s.mistakes}</b></span></div>
-      <div class="progress mt"><i id="math-bar" style="width:${(s.i / s.qs.length) * 100}%"></i></div>
-      <div class="question" id="math-q">${q.a} ${q.op === '+' ? '+' : '−'} ${q.b} =</div>
-      <div class="answer-box" id="math-answer">${s.input || '?'}</div>
-      <div class="num-pad">
-        ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button class="kid-btn blue" onclick="mathKey('${n}')">${n}</button>`).join('')}
-        <button class="kid-btn gray" onclick="mathBack()" aria-label="删除">⌫</button>
-        <button class="kid-btn blue" onclick="mathKey('0')">0</button>
-        <button class="kid-btn green" onclick="mathSubmit()">✓</button>
-      </div>
-      <button class="btn ghost mt" onclick="mathQuit()">退出练习</button>
-    </div>`;
-  }
-  const sel = mathSelected();
-  return `
-  <div class="kid-card">
-    <h3>🧮 选择难度</h3>
-    <p class="tiny">每次 ${MATH_QUESTION_COUNT} 题，答对才进入下一题。完成 +5 积分，全对再 +3！</p>
-    <div class="diff-grid mt">
-      ${MATH_LEVELS.map((l) => {
-        const best = (k.mathRecords[l.key] || [])[0];
-        return `<button class="diff-btn ${sel === l.key ? 'on' : ''}" onclick="mathSelect('${l.key}')"><b>${l.name}</b><span class="tiny">${l.desc}</span><div class="small">${best ? `🥇 ${formatTime(best.sec)}` : '<span class="tiny">还没有成绩</span>'}</div></button>`;
-      }).join('')}
-    </div>
-    <div class="center mt"><button class="kid-btn green" onclick="mathStart()">🚀 开始计时练习</button></div>
-  </div>
-  <div class="card mt">
-    <div class="card-title"><h3>🏅 最快纪录（前 3 名）</h3></div>
-    <div class="grid-3">
-      ${MATH_LEVELS.map((l) => {
-        const recs = k.mathRecords[l.key] || [];
-        return `<div><b class="small">${l.name}</b>${recs.length ? `<ul class="list">${recs.map((r, i) => `<li class="small"><span class="medal">${medals[i]}</span><b class="mono">${formatTime(r.sec)}</b><span class="tiny">${fmtDate(r.date)}${r.mistakes ? ` · 错${r.mistakes}` : ' · 全对'}</span></li>`).join('')}</ul>` : '<p class="tiny">暂无</p>'}</div>`;
-      }).join('')}
+      <p class="tiny mt center">${c.sessionLog.length ? '最近一次：' + fmtDateTime(c.sessionLog[0]) : '每次训练完来打卡，+2 积分'}</p>
+      <h4 class="mt">专项练习</h4>
+      <p class="tiny">名字可以自己加、自己删。这里只记次数，不额外加积分。</p>
+      ${c.drills.length ? `<ul class="list">${c.drills.map((d) => `
+        <li><div class="grow"><b>${esc(d.name)}</b><div class="tiny">练了 ${d.count || 0} 次</div></div>
+        <button class="btn sm" onclick="drillInc('${d.id}', -1)" aria-label="减少">−</button>
+        <button class="btn sm primary" onclick="drillInc('${d.id}', 1)">+1</button>
+        <button class="icon-btn" aria-label="删除专项" onclick="drillDel('${d.id}')">✕</button></li>`).join('')}</ul>` : '<p class="tiny">还没有专项</p>'}
+      <div class="row mt"><input id="drill-name" class="input" placeholder="新的专项，如：托举" onkeydown="if(event.key==='Enter')drillAdd()"><button class="btn primary" onclick="drillAdd()">添加</button></div>
     </div>
   </div>`;
 }
@@ -615,7 +524,7 @@ function reciteDel(id) {
   k.recite = k.recite.filter((x) => x.id !== id);
   save(); render();
 }
-function viewRecite() {
+function recitePanel() {
   const list = kid().recite;
   const done = list.filter((r) => r.done).length;
   const total = list.reduce((a, r) => a + r.count, 0);
@@ -706,7 +615,7 @@ function voucherCard(v, withActions) {
   const [label, cls] = VOUCHER_STATUS[v.status] || ['', ''];
   return `<li>
     <span style="font-size:28px">${esc(v.icon)}</span>
-    <div class="grow"><b>${esc(v.name)}</b><div class="tiny">${USERS[v.kidId] ? esc(USERS[v.kidId].name) + ' · ' : ''}${v.cost} 积分 · ${fmtDateTime(v.createdAt)}${v.decidedBy ? ` · ${esc(userName(v.decidedBy))}处理` : ''}</div></div>
+    <div class="grow"><b>${esc(v.name)}</b><div class="tiny">${userName(v.kidId) ? esc(userName(v.kidId)) + ' · ' : ''}${v.cost} 积分 · ${fmtDateTime(v.createdAt)}${v.decidedBy ? ` · ${esc(userName(v.decidedBy))}处理` : ''}</div></div>
     ${withActions && v.status === 'pending'
       ? `<button class="btn sm green" onclick="voucherDecide('${v.id}', true)">批准</button><button class="btn sm red" onclick="voucherDecide('${v.id}', false)">拒绝</button>`
       : `<span class="chip ${cls}">${label}</span>`}
@@ -744,9 +653,13 @@ function viewGames() {
   const mode = state.ui.gameMode;
   if (mode === 'lightbot') return viewLightbot();
   if (mode === 'klotski') return viewKlotski();
+  if (mode === 'g2048') return view2048();
+  if (mode === 'memory') return viewMemory();
   const g = kid().games;
   return `
-  <div class="grid-2">
+  <h3 class="section-head">益智时间 <span class="tiny">下面两个不计积分</span></h3>
+  ${puzzleCardsHtml()}
+  <div class="grid-2 mt">
     <button class="kid-card" style="text-align:left;cursor:pointer" onclick="setGameMode('lightbot')">
       <div style="font-size:54px">🤖💡</div>
       <h3>机器人点灯</h3>
