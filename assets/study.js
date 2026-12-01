@@ -1,6 +1,6 @@
 'use strict';
 
-/* 思维闯关（三年级到六年级）和语言（每日单词 + 原来的背诵清单）。 */
+/* 思维闯关（一年级到六年级）、口算计时和语言（每日单词 + 原来的背诵清单）。 */
 
 let thinkSession = null;
 const thinkPick = {};
@@ -8,11 +8,14 @@ const vocabUI = { phase: 'study', choices: [], lastOk: false };
 
 function clearKidSessions() {
   thinkSession = null;
+  oralStop();
   vocabUI.phase = 'study';
   vocabUI.choices = [];
 }
 
 const THINK_GRADES = [
+  { key: 'g1', name: '一年级' },
+  { key: 'g2', name: '二年级' },
   { key: 'g3', name: '三年级' },
   { key: 'g4', name: '四年级' },
   { key: 'g5', name: '五年级' },
@@ -23,8 +26,9 @@ function thinkGradeOf(k) {
   const picked = thinkPick[session.userId];
   if (picked) return picked;
   const g = k && k.thinking && Number(k.thinking.wordGrade);
-  if (g >= 3 && g <= 6) return 'g' + g;
-  return 'g3';
+  if (g >= 1 && g <= 6) return 'g' + g;
+  const u = me();
+  return 'g' + clamp(Number(u && u.grade) || 1, 1, 6);
 }
 function thinkSelectGrade(key) {
   if (!THINK_GRADES.some((g) => g.key === key)) return;
@@ -71,9 +75,62 @@ function answersMatch(input, expected, unit) {
   return va != null && vb != null && Math.abs(va - vb) < 1e-6;
 }
 
+/** 加减法。carry: 'no' 不进退位，'yes' 必须进退位，其他随意。结果不超过 max，不出现负数。 */
+function qAddSub(max, carry, min = 0, op = '') {
+  for (let guard = 0; guard < 400; guard++) {
+    const plus = op ? op === '+' : Math.random() < 0.5;
+    let a;
+    let b;
+    if (plus) {
+      a = rand(min, max - min);
+      b = rand(min, max - a);
+    } else {
+      a = rand(Math.max(min, 1), max);
+      b = rand(min, a);
+    }
+    const ones = plus ? (a % 10) + (b % 10) >= 10 : (a % 10) < (b % 10);
+    if (carry === 'no' && ones) continue;
+    if (carry === 'yes' && !ones) continue;
+    if (plus) return { prompt: `${a} + ${b} = ?`, answer: String(a + b) };
+    return { prompt: `${a} − ${b} = ?`, answer: String(a - b) };
+  }
+  return op === '-' ? { prompt: '15 − 8 = ?', answer: '7' } : { prompt: '9 + 8 = ?', answer: '17' };
+}
+function qChain10() {
+  const a = rand(1, 9);
+  const b = rand(0, 10 - a);
+  if (Math.random() < 0.5) {
+    const c = rand(0, 10 - a - b);
+    return { prompt: `${a} + ${b} + ${c} = ?`, answer: String(a + b + c) };
+  }
+  const c = rand(0, a + b);
+  return { prompt: `${a} + ${b} − ${c} = ?`, answer: String(a + b - c) };
+}
+function qMissing20() {
+  const a = rand(2, 12);
+  const b = rand(2, 20 - a);
+  if (Math.random() < 0.5) return { prompt: `${a} + （　） = ${a + b}`, answer: String(b) };
+  return { prompt: `（　） − ${b} = ${a}`, answer: String(a + b) };
+}
+function qPattern() {
+  const start = rand(1, 10);
+  const step = rand(2, 5);
+  const seq = [0, 1, 2, 3].map((i) => start + i * step);
+  return { prompt: `找规律：${seq.join('，')}，（　）`, answer: String(start + 4 * step) };
+}
+function qMulAdd() {
+  const a = rand(2, 9);
+  const b = rand(2, 9);
+  const c = rand(1, 20);
+  if (Math.random() < 0.5 || a * b <= c) return { prompt: `${a} × ${b} + ${c} = ?`, answer: String(a * b + c) };
+  return { prompt: `${a} × ${b} − ${c} = ?`, answer: String(a * b - c) };
+}
+function qLength() {
+  const m = rand(2, 9);
+  if (Math.random() < 0.5) return { prompt: `${m} 米 = ? 厘米`, answer: String(m * 100) };
+  return { prompt: `${m}00 厘米 = ? 米`, answer: String(m) };
+}
 function qAdd(max, min) {
-  const a = rand(min, max);
-  const b = rand(min, Math.max(min, max - (max > 200 ? 0 : a > max ? 0 : 0)));
   const x = rand(min, max);
   const y = rand(min, max);
   if (Math.random() < 0.5) return { prompt: `${x} + ${y} = ?`, answer: String(x + y) };
@@ -182,6 +239,26 @@ function qCircle() {
 }
 
 const THINK_LEVELS = {
+  g1: [
+    { name: '10 以内加减', gen: () => qAddSub(10, 'any') },
+    { name: '10 以内连加连减', gen: qChain10 },
+    { name: '20 以内不进退位', gen: () => qAddSub(20, 'no') },
+    { name: '20 以内进位加', gen: () => qAddSub(20, 'yes', 1, '+') },
+    { name: '20 以内退位减', gen: () => qAddSub(20, 'yes', 1, '-') },
+    { name: '括号里填几', gen: qMissing20 },
+    { name: '找规律', gen: qPattern },
+    { name: '一年级综合', gen: () => [() => qAddSub(20, 'any'), qMissing20, qPattern, qChain10][rand(0, 3)]() },
+  ],
+  g2: [
+    { name: '100 以内不进退位', gen: () => qAddSub(100, 'no', 10) },
+    { name: '100 以内进退位', gen: () => qAddSub(100, 'yes', 10) },
+    { name: '2–5 的乘法口诀', gen: () => qMul(2, 5, 1, 9) },
+    { name: '6–9 的乘法口诀', gen: () => qMul(6, 9, 1, 9) },
+    { name: '用口诀求商', gen: () => qDiv(2, 9, 1, 9) },
+    { name: '乘加乘减', gen: qMulAdd },
+    { name: '米和厘米', gen: qLength },
+    { name: '二年级综合', gen: () => [() => qAddSub(100, 'any', 10), () => qMul(2, 9, 2, 9), () => qDiv(2, 9, 2, 9), qMulAdd][rand(0, 3)]() },
+  ],
   g3: [
     { name: '100 以内加减', gen: () => qAdd(80, 10) },
     { name: '表内乘法', gen: () => qMul(2, 9, 2, 9) },
@@ -235,13 +312,17 @@ THINK_LEVELS.g6[3].gen = function qFracDiv() {
 function makeQuiz(gen, n) {
   const qs = [];
   let guard = 0;
-  while (qs.length < n && guard < 80) {
+  while (qs.length < n && guard < Math.max(80, n * 8)) {
     guard += 1;
     const q = gen();
     if (!q || !q.prompt || qs.some((x) => x.prompt === q.prompt)) continue;
     qs.push(q);
   }
-  while (qs.length < n) qs.push(gen());
+  while (qs.length < n) {
+    let q = gen();
+    for (let t = 0; t < 6 && q.prompt === qs[qs.length - 1].prompt; t++) q = gen();
+    qs.push(q);
+  }
   return qs;
 }
 function thinkStart(level) {
@@ -341,7 +422,7 @@ function ensureWordDay(k, kidId) {
   const w = k.thinking.words;
   const day = shanghaiToday();
   if (w.date === day && Array.isArray(w.assigned) && w.assigned.length) return;
-  const grade = clamp(Number(k.thinking.wordGrade) || 3, 3, 6);
+  const grade = clamp(Number(k.thinking.wordGrade) || 1, 1, 6);
   let pool = WORD_PROBLEMS.filter((p) => p.grade === grade && !w.seen.includes(p.id));
   if (pool.length < 2) pool = pool.concat(WORD_PROBLEMS.filter((p) => !w.seen.includes(p.id) && p.grade !== grade));
   if (pool.length < 2) pool = WORD_PROBLEMS.filter((p) => p.grade === grade && !(w.assigned || []).includes(p.id));
@@ -415,7 +496,7 @@ function viewThinking() {
   return `
   <div class="kid-card">
     <h3>🧠 思维闯关</h3>
-    <p class="tiny">从三年级闯到六年级。每关 ${THINK_QUESTION_COUNT} 题，错不超过 ${THINK_PASS_MAX_WRONG} 题就过关。第一次过关 +5 积分，全对再 +3。</p>
+    <p class="tiny">从一年级闯到六年级，可以随时换年级。每关 ${THINK_QUESTION_COUNT} 题，错不超过 ${THINK_PASS_MAX_WRONG} 题就过关。第一次过关 +5 积分，全对再 +3。</p>
     <div class="pill-tabs no-scrollbar mt">
       ${THINK_GRADES.map((g) => `<button class="${grade === g.key ? 'on' : ''}" onclick="thinkSelectGrade('${g.key}')">${g.name}</button>`).join('')}
     </div>
@@ -438,6 +519,304 @@ function viewThinking() {
           : `<div class="row mt"><input id="wp-${p.id}" class="input" inputmode="decimal" autocomplete="off" placeholder="只填数字${p.unit ? '，单位：' + esc(p.unit) : ''}"><button class="btn primary" onclick="wordSubmit('${p.id}')">检查</button></div>`}
       </div>`;
     }).join('') || '<p class="tiny">今天的题目还在准备。</p>'}
+  </div>`;
+}
+
+/* ================= 口算计时 ================= */
+function qRoundMulDiv() {
+  const a = rand(2, 9);
+  const b = rand(2, 9);
+  const z = Math.random() < 0.5 ? 10 : 100;
+  if (Math.random() < 0.5) return { prompt: `${a * z} × ${b} = ?`, answer: String(a * z * b) };
+  return { prompt: `${a * b * z} ÷ ${b} = ?`, answer: String(a * z) };
+}
+function qMulTens() {
+  const a = rand(11, 39);
+  const b = rand(2, 9) * 10;
+  return { prompt: `${a} × ${b} = ?`, answer: String(a * b) };
+}
+function qDivTens() {
+  const d = rand(2, 9) * 10;
+  const q = rand(2, 9);
+  return { prompt: `${d * q} ÷ ${d} = ?`, answer: String(q) };
+}
+function qNegMix() {
+  const a = rand(1, 20);
+  const b = rand(1, 20);
+  const forms = [
+    () => ({ prompt: `−${a} + ${b} = ?`, answer: String(b - a) }),
+    () => ({ prompt: `${a} − ${a + b} = ?`, answer: String(-b) }),
+    () => ({ prompt: `−${a} − ${b} = ?`, answer: String(-a - b) }),
+  ];
+  return forms[rand(0, forms.length - 1)]();
+}
+const ORAL_SETS = [
+  { key: 'add10', grade: 1, name: '10 以内加减', gen: () => qAddSub(10, 'any') },
+  { key: 'add20_no', grade: 1, name: '20 以内不进退位', gen: () => qAddSub(20, 'no') },
+  { key: 'add20_yes', grade: 1, name: '20 以内进退位', gen: () => qAddSub(20, 'yes', 1) },
+  { key: 'add50', grade: 1, name: '50 以内加减', gen: () => qAddSub(50, 'any') },
+  { key: 'add100_no', grade: 2, name: '100 以内不进退位', gen: () => qAddSub(100, 'no', 10) },
+  { key: 'add100_yes', grade: 2, name: '100 以内进退位', gen: () => qAddSub(100, 'yes', 10) },
+  { key: 'mul_table', grade: 2, name: '表内乘法', gen: () => qMul(1, 9, 1, 9) },
+  { key: 'div_table', grade: 2, name: '表内除法', gen: () => qDiv(1, 9, 1, 9) },
+  { key: 'round_md', grade: 3, name: '整十整百乘除', gen: qRoundMulDiv },
+  { key: 'mul_2x1', grade: 3, name: '两位数乘一位数', gen: () => qMul(11, 49, 2, 9) },
+  { key: 'add1000', grade: 3, name: '三位数加减', gen: () => qAddSub(1000, 'any', 100) },
+  { key: 'mul_tens', grade: 4, name: '两位数乘整十数', gen: qMulTens },
+  { key: 'div_tens', grade: 4, name: '除数是整十数', gen: qDivTens },
+  { key: 'dec_add', grade: 4, name: '一位小数加减', gen: () => (Math.random() < 0.5 ? qDecAdd() : qDecSub()) },
+  { key: 'dec_mul', grade: 5, name: '小数乘整数', gen: qDecMul },
+  { key: 'dec_div', grade: 5, name: '小数除以整数', gen: qDecDiv },
+  { key: 'frac_same', grade: 5, name: '同分母分数加减', gen: () => qFracSame(Math.random() < 0.5 ? '+' : '-') },
+  { key: 'frac_mul', grade: 6, name: '分数乘整数', gen: qFracMul },
+  { key: 'percent', grade: 6, name: '求百分数', gen: qPercent },
+  { key: 'neg', grade: 6, name: '正负数加减', gen: qNegMix },
+];
+const oralPick = {};
+let oralSession = null;
+let oralHandle = null;
+
+function oralSet(key) { return ORAL_SETS.find((s) => s.key === key) || ORAL_SETS[0]; }
+function oralPrefs() {
+  const id = session.userId;
+  if (!oralPick[id]) {
+    const u = me();
+    const grade = clamp(Number(u && u.grade) || 1, 1, 6);
+    const first = ORAL_SETS.find((s) => s.grade === grade) || ORAL_SETS[0];
+    oralPick[id] = { grade, key: first.key, count: 20 };
+  }
+  return oralPick[id];
+}
+function oralPickGrade(g) {
+  const p = oralPrefs();
+  p.grade = clamp(g, 1, 6);
+  const first = ORAL_SETS.find((s) => s.grade === p.grade);
+  if (first && oralSet(p.key).grade !== p.grade) p.key = first.key;
+  render();
+}
+function oralPickSet(key) { oralPrefs().key = oralSet(key).key; render(); }
+function oralPickCount(n) {
+  oralPrefs().count = clamp(Math.round(Number(n) || ORAL_COUNT_MIN), ORAL_COUNT_MIN, ORAL_COUNT_MAX);
+  render();
+}
+function oralNudge(d) { oralPickCount(oralPrefs().count + d); }
+function oralCustomCount() {
+  const n = parseInt(val('oral-count'), 10);
+  if (!n) { toast(`填 ${ORAL_COUNT_MIN}–${ORAL_COUNT_MAX} 之间的数字`); return; }
+  oralPickCount(n);
+}
+function oralRecords(k, key) {
+  if (!isPlainObject(k.mathRecords)) k.mathRecords = {};
+  if (!Array.isArray(k.mathRecords[key])) k.mathRecords[key] = [];
+  return k.mathRecords[key];
+}
+function oralPer(r) { return r.sec / Math.max(1, r.count || MATH_QUESTION_COUNT); }
+function oralBest(k, key) {
+  const list = oralRecords(k, key).filter((r) => r && r.sec > 0 && (r.count || MATH_QUESTION_COUNT) >= ORAL_COUNT_MIN);
+  const good = list.filter((r) => (r.mistakes || 0) / (r.count || MATH_QUESTION_COUNT) <= 0.1);
+  if (!good.length) return null;
+  return good.reduce((a, b) => (oralPer(b) < oralPer(a) ? b : a));
+}
+function oralStop() {
+  clearInterval(oralHandle);
+  oralHandle = null;
+  oralSession = null;
+}
+function oralElapsed() {
+  const s = oralSession;
+  if (!s) return 0;
+  return (s.endedAt || Date.now()) - s.startedAt;
+}
+function oralClock(ms) {
+  const t = Math.max(0, ms) / 1000;
+  const m = Math.floor(t / 60);
+  const sec = t - m * 60;
+  return `${String(m).padStart(2, '0')}:${sec.toFixed(1).padStart(4, '0')}`;
+}
+function oralTick() {
+  const el = document.getElementById('oral-time');
+  if (!oralSession || oralSession.endedAt) return;
+  if (el) el.textContent = oralClock(oralElapsed());
+}
+function oralStart() {
+  const p = oralPrefs();
+  const set = oralSet(p.key);
+  oralStop();
+  getAudio();
+  oralSession = {
+    kidId: session.userId,
+    key: set.key,
+    name: set.name,
+    count: p.count,
+    qs: makeQuiz(set.gen, p.count),
+    i: 0,
+    input: '',
+    wrong: [],
+    startedAt: Date.now(),
+    endedAt: 0,
+    flash: '',
+    result: null,
+  };
+  oralHandle = setInterval(oralTick, 100);
+  render();
+}
+function oralShowInput() {
+  const el = document.getElementById('oral-input');
+  if (el) el.textContent = oralSession.input || '';
+}
+function oralKey(ch) {
+  const s = oralSession;
+  if (!s || s.endedAt || s.input.length >= 10) return;
+  s.input += ch;
+  playTap();
+  oralShowInput();
+}
+function oralBack() {
+  const s = oralSession;
+  if (!s || s.endedAt) return;
+  s.input = s.input.slice(0, -1);
+  oralShowInput();
+}
+function oralSubmit() {
+  const s = oralSession;
+  if (!s || s.endedAt) return;
+  if (s.input === '') { toast('先写答案'); return; }
+  const q = s.qs[s.i];
+  const ok = answersMatch(s.input, q.answer);
+  if (!ok) s.wrong.push({ prompt: q.prompt, answer: q.answer, given: s.input });
+  s.flash = ok ? 'ok' : 'bad';
+  if (ok) beep(988, 0.05, 'triangle', 0.15);
+  else playError();
+  s.i += 1;
+  s.input = '';
+  if (s.i >= s.qs.length) { oralFinish(); return; }
+  render();
+}
+function oralFinish() {
+  const s = oralSession;
+  s.endedAt = Date.now();
+  clearInterval(oralHandle);
+  oralHandle = null;
+  const k = state.kids[s.kidId];
+  const sec = Math.round(oralElapsed() / 100) / 10;
+  const best = oralBest(k, s.key);
+  const rec = { sec, count: s.count, mistakes: s.wrong.length, date: todayStr(), at: Date.now() };
+  const list = oralRecords(k, s.key);
+  list.unshift(rec);
+  k.mathRecords[s.key] = list.slice(0, 30);
+  const accurate = s.wrong.length / s.count <= 0.1;
+  const newBest = accurate && s.count >= ORAL_COUNT_MIN && (!best || oralPer(rec) < oralPer(best));
+  if (!isPlainObject(k.oralAwards) || k.oralAwards.date !== shanghaiToday()) k.oralAwards = { date: shanghaiToday(), count: 0 };
+  let pts = 0;
+  if (s.count >= 10 && accurate && k.oralAwards.count < ORAL_DAILY_AWARDS) {
+    pts = 2;
+    k.oralAwards.count += 1;
+    addPoints(s.kidId, pts, `口算计时：${s.name} ${s.count} 题`, 'system');
+  }
+  s.result = { sec, pts, newBest, accurate };
+  save();
+  if (accurate) playSuccess();
+  render();
+}
+function oralQuit() {
+  if (oralSession && !oralSession.endedAt && !confirm('现在退出，这一轮不记成绩。')) return;
+  oralStop();
+  render();
+}
+document.addEventListener('keydown', (e) => {
+  if (!oralSession || oralSession.endedAt || oralSession.kidId !== session.userId) return;
+  if (document.getElementById('modal')) return;
+  if (/^[0-9./-]$/.test(e.key)) { e.preventDefault(); oralKey(e.key); }
+  else if (e.key === 'Backspace') { e.preventDefault(); oralBack(); }
+  else if (e.key === 'Enter') { e.preventDefault(); oralSubmit(); }
+});
+
+function viewOral() {
+  const k = kid();
+  const s = oralSession && oralSession.kidId === session.userId ? oralSession : null;
+  if (s && s.result) {
+    const r = s.result;
+    const right = s.count - s.wrong.length;
+    return `<div class="kid-card center oral-result">
+      <div class="oral-medal">${r.newBest ? '🏆' : r.accurate ? '🌟' : '💪'}</div>
+      <h2>${r.newBest ? '新纪录！' : r.accurate ? '完成啦！' : '完成了，再细心一点'}</h2>
+      <p class="muted">${esc(s.name)} · ${s.count} 题</p>
+      <div class="stat-row mt">
+        <div><b class="mono">${oralClock(s.endedAt - s.startedAt)}</b><span>用时</span></div>
+        <div><b>${right}/${s.count}</b><span>答对</span></div>
+        <div><b class="mono">${(r.sec / s.count).toFixed(1)} 秒</b><span>平均每题</span></div>
+      </div>
+      <p class="mt">${r.pts ? `积分 +${r.pts}` : s.count < 10 ? '10 题以上、错题不超过一成，可以拿积分。' : r.accurate ? `今天的口算积分已经拿满 ${ORAL_DAILY_AWARDS} 次，成绩照样记下。` : '错题不超过一成才有积分，成绩照样记下。'}</p>
+      ${s.wrong.length ? `<div class="card mt" style="text-align:left"><div class="card-title"><h3>📌 错题</h3><span class="chip red">${s.wrong.length} 题</span></div>
+        <ul class="list">${s.wrong.map((w) => `<li><span class="grow mono">${esc(w.prompt.replace(/\s*=\s*\?$/, ''))} = <b>${esc(w.answer)}</b></span><span class="chip red">写了 ${esc(w.given)}</span></li>`).join('')}</ul></div>` : ''}
+      <div class="row mt" style="justify-content:center">
+        <button class="kid-btn green" onclick="oralStart()">再来一轮</button>
+        <button class="kid-btn gray" onclick="oralQuit()">换一组</button>
+      </div>
+    </div>`;
+  }
+  if (s) {
+    const q = s.qs[s.i];
+    const shown = q.prompt.replace(/\s*=\s*\?$/, '');
+    const hasBlank = !/=\s*\?$/.test(q.prompt);
+    return `<div class="kid-card center oral-run">
+      <div class="row between">
+        <span class="chip blue">${esc(s.name)}</span>
+        <span class="oral-clock">⏱ <b id="oral-time" class="mono">${oralClock(oralElapsed())}</b></span>
+        <span class="chip">${s.i + 1}/${s.count}</span>
+      </div>
+      <div class="progress mt"><i style="width:${(s.i / s.count) * 100}%"></i></div>
+      <div class="oral-q ${s.flash ? 'flash-' + s.flash : ''}">
+        <span class="mono">${esc(shown)}</span>${hasBlank ? '' : ' <span class="muted">=</span>'}
+      </div>
+      <div class="answer-box" id="oral-input">${esc(s.input)}</div>
+      <div class="num-pad oral-pad">
+        ${['7', '8', '9', '4', '5', '6', '1', '2', '3'].map((d) => `<button class="kid-btn blue" onclick="oralKey('${d}')">${d}</button>`).join('')}
+        <button class="kid-btn gray" onclick="oralBack()" aria-label="删除">⌫</button>
+        <button class="kid-btn blue" onclick="oralKey('0')">0</button>
+        <button class="kid-btn green" onclick="oralSubmit()">确定</button>
+        ${oralSet(s.key).grade >= 4 ? `<button class="kid-btn purple" onclick="oralKey('.')">.</button><button class="kid-btn purple" onclick="oralKey('/')">/</button><button class="kid-btn purple" onclick="oralKey('-')">−</button>` : ''}
+      </div>
+      <p class="tiny mt">答完按「确定」马上进入下一题。错 ${s.wrong.length} 题。</p>
+      <button class="btn ghost" onclick="oralQuit()">结束这一轮</button>
+    </div>`;
+  }
+
+  const p = oralPrefs();
+  const sets = ORAL_SETS.filter((x) => x.grade === p.grade);
+  const cur = oralSet(p.key);
+  const best = oralBest(k, cur.key);
+  const recent = oralRecords(k, cur.key).slice(0, 5);
+  const awards = isPlainObject(k.oralAwards) && k.oralAwards.date === shanghaiToday() ? k.oralAwards.count : 0;
+  return `
+  <div class="kid-card">
+    <div class="card-title"><h3>⏱️ 口算计时</h3><span class="chip">今日积分 ${awards}/${ORAL_DAILY_AWARDS}</span></div>
+    <p class="tiny">先选年级和题型，再定题数，按「开始」计时。10 题以上、错题不超过一成，每天前 ${ORAL_DAILY_AWARDS} 次各 +2 积分。</p>
+    <h4 class="mt">① 难度</h4>
+    <div class="pill-tabs no-scrollbar">
+      ${[1, 2, 3, 4, 5, 6].map((g) => `<button class="${p.grade === g ? 'on' : ''}" onclick="oralPickGrade(${g})">${THINK_GRADES[g - 1].name}</button>`).join('')}
+    </div>
+    <div class="diff-grid mt">
+      ${sets.map((x) => {
+        const b = oralBest(k, x.key);
+        return `<button class="diff-btn ${p.key === x.key ? 'on' : ''}" onclick="oralPickSet('${x.key}')"><b>${esc(x.name)}</b><span class="tiny">${b ? `最快每题 ${oralPer(b).toFixed(1)} 秒` : '还没有纪录'}</span></button>`;
+      }).join('')}
+    </div>
+    <h4 class="mt">② 题数</h4>
+    <div class="choice-grid">
+      ${ORAL_COUNT_PRESETS.map((n) => `<button class="btn ${p.count === n ? 'primary' : ''}" onclick="oralPickCount(${n})">${n} 题</button>`).join('')}
+    </div>
+    <div class="row mt oral-count-row">
+      <button class="icon-btn" aria-label="少 5 题" onclick="oralNudge(-5)">−</button>
+      <input id="oral-count" class="input" type="number" inputmode="numeric" min="${ORAL_COUNT_MIN}" max="${ORAL_COUNT_MAX}" value="${p.count}" onchange="oralCustomCount()" aria-label="自定义题数">
+      <button class="icon-btn" aria-label="多 5 题" onclick="oralNudge(5)">＋</button>
+      <span class="tiny">自定义 ${ORAL_COUNT_MIN}–${ORAL_COUNT_MAX} 题</span>
+    </div>
+    <button class="kid-btn green block mt oral-go" onclick="oralStart()">▶ 开始：${esc(cur.name)} · ${p.count} 题</button>
+  </div>
+  <div class="card mt">
+    <div class="card-title"><h3>🏅 ${esc(cur.name)} 的成绩</h3>${best ? `<span class="chip green">最快每题 ${oralPer(best).toFixed(1)} 秒</span>` : ''}</div>
+    ${recent.length ? `<ul class="list">${recent.map((r) => `<li><span class="grow">${r.date ? fmtDate(r.date) : '早先'} · ${r.count || MATH_QUESTION_COUNT} 题</span><span class="mono">${oralClock(r.sec * 1000)}</span><span class="chip ${r.mistakes ? 'red' : 'green'}">错 ${r.mistakes || 0}</span></li>`).join('')}</ul>` : '<div class="empty">还没有成绩，开始第一轮吧</div>'}
   </div>`;
 }
 
