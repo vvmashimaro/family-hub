@@ -628,13 +628,13 @@ function viewShop() {
   return `
   <div class="kid-card row between"><div><div class="muted small">我的积分</div><div class="big-num" style="color:var(--brand2)">⭐ ${k.points}</div></div><div style="font-size:54px">🛍️</div></div>
   <div class="grid-3 mt">
-    ${state.shop.map((it) => `
+    ${state.shop.length ? state.shop.map((it) => `
       <div class="card shop-item">
         <div class="ico">${esc(it.icon)}</div>
         <b>${esc(it.name)}</b>
         <div class="small muted">${it.cost} 积分</div>
         <button class="kid-btn ${k.points >= it.cost ? 'green' : 'gray'} mt" style="width:100%;font-size:18px;min-height:50px" onclick="shopRedeem('${it.id}')">${k.points >= it.cost ? '兑换' : `差 ${it.cost - k.points}`}</button>
-      </div>`).join('')}
+      </div>`).join('') : '<div class="empty" style="grid-column:1/-1"><span class="e-icon">🛍️</span>商店还是空的，请爸爸妈妈上架奖励</div>'}
   </div>
   <div class="card mt">
     <div class="card-title"><h3>🎟️ 我的兑换券</h3></div>
