@@ -36,24 +36,51 @@ function xyToLatLng(region, x, y) {
     lat: Math.round((84 - (py / 100) * 142) * 1000) / 1000,
   };
 }
-function migrateItinerary(trip) {
-  if (!trip || typeof trip !== 'object') return;
-  if (!trip.id) trip.id = 'trip-srilanka';
-  if (!Array.isArray(trip.files)) trip.files = [];
-  if (!Array.isArray(trip.itinerary)) trip.itinerary = [];
-  if (trip.itinerary.length && typeof trip.itinerary[0] === 'string') {
-    const start = trip.start || todayStr();
-    trip.itinerary = trip.itinerary.map((line, i) => {
-      const text = String(line);
-      const m = text.match(/第\s*(\d+)/);
-      const offset = m ? Math.max(0, parseInt(m[1], 10) - 1) : i;
-      const title = text
-        .replace(/^第\s*\d+\s*[–\-到至~]\s*\d+\s*天[：:]\s*/, '')
-        .replace(/^第\s*\d+\s*天[：:]\s*/, '')
-        .trim() || text;
-      return { id: 'iti-old-' + i, date: addDaysStr(start, offset), time: '', title, note: '' };
-    });
+function itineraryLines(list, start) {
+  if (!Array.isArray(list)) return [];
+  return list.map((item) => {
+    if (typeof item === 'string') return item.trim();
+    if (!item || typeof item !== 'object') return '';
+    let prefix = '';
+    if (item.date && start) {
+      const a = parseLocal(String(start).slice(0, 10));
+      const b = parseLocal(item.date);
+      if (a && b) {
+        a.setHours(0, 0, 0, 0);
+        b.setHours(0, 0, 0, 0);
+        const n = Math.round((b - a) / 86400000) + 1;
+        if (n > 0 && n < 80) prefix = `第 ${n} 天：`;
+      }
+    }
+    const time = item.time ? `${item.time} ` : '';
+    const title = item.title || '';
+    const note = item.note ? (title ? `，${item.note}` : String(item.note)) : '';
+    return (prefix + time + title + note).trim();
+  }).filter(Boolean);
+}
+function normalizeTrip(trip, fallbackId) {
+  const t = isPlainObject(trip) ? trip : {};
+  if (!t.id) t.id = fallbackId || ('trip-' + Date.now().toString(36));
+  if (!t.title) t.title = '新的旅行';
+  if (t.dest == null) t.dest = '';
+  if (!t.start) t.start = todayStr() + 'T08:00';
+  t.days = Math.max(1, parseInt(t.days, 10) || 1);
+  if (t.flight == null) t.flight = '';
+  if (!Array.isArray(t.files)) t.files = [];
+  t.itinerary = itineraryLines(t.itinerary, t.start);
+  return t;
+}
+function migrateTrips(pub) {
+  const hasList = Array.isArray(pub.trips) && pub.trips.length > 0;
+  if (!hasList) {
+    const src = isPlainObject(pub.trip) ? pub.trip : {};
+    pub.trips = [normalizeTrip(src, 'trip-srilanka')];
+  } else {
+    pub.trips = pub.trips.map((t, i) => normalizeTrip(t, 'trip-' + (i + 1)));
   }
+  delete pub.trip;
+  const idx = parseInt(pub.tripIndex, 10);
+  pub.tripIndex = idx >= 0 && idx < pub.trips.length ? idx : 0;
 }
 /** 把旧存档补成现在的结构。只在读取时跑一次，结果会写回 localStorage。 */
 function migrateState(s) {
@@ -75,8 +102,7 @@ function migrateState(s) {
   });
 
   if (!isPlainObject(s.public)) s.public = {};
-  if (!isPlainObject(s.public.trip)) s.public.trip = {};
-  migrateItinerary(s.public.trip);
+  migrateTrips(s.public);
   if (!Array.isArray(s.public.footprints)) s.public.footprints = [];
   s.public.footprints.forEach((f) => {
     if (!f || typeof f !== 'object') return;
@@ -142,7 +168,7 @@ function migrateState(s) {
 
   if (!isPlainObject(s.playtime)) s.playtime = {};
   if (!isPlainObject(s.puzzleBest)) s.puzzleBest = {};
-  s.version = 2;
+  s.version = 3;
   return s;
 }
 

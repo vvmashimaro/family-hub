@@ -2,7 +2,7 @@
 
 /* 两个益智小游戏：不计积分、不加经验、不产生兑换额度。两人各有 20 分钟，按北京时间换日。 */
 
-const PUZZLE_MODES = ['g2048', 'memory'];
+const PUZZLE_MODES = ['g2048', 'memory', 'sudoku', 'mines'];
 
 function puzzleSlot(id = session.userId) {
   if (!id) return { date: shanghaiToday(), usedSec: 0 };
@@ -49,14 +49,14 @@ function puzzleTimeBar() {
   return `<div class="puzzle-time">
     <div class="row between"><span>今日剩余</span><b id="puzzle-left" class="mono">${formatTime(left)}</b></div>
     <div class="progress mt" style="margin-top:6px"><i id="puzzle-bar" style="width:${(left / PUZZLE_LIMIT_SEC) * 100}%"></i></div>
-    <p class="tiny">2048 和翻牌记忆共用 20 分钟。这两个游戏不计积分、不加经验。时间用完后，要等到北京时间的下一天。</p>
+    <p class="tiny">这里的益智游戏共用 20 分钟，不计积分、不加经验。时间用完后，要等到北京时间的下一天。</p>
   </div>`;
 }
 function puzzleLockedView() {
   return `<div class="kid-card center">
     <div style="font-size:56px">🌙</div>
     <h2>今天的益智时间用完啦</h2>
-    <p class="muted">两个小游戏加在一起是 20 分钟，已经用完了。好好休息，明天再来。</p>
+    <p class="muted">今天的 20 分钟已经用完了。好好休息，明天再来。</p>
     ${puzzleTimeBar()}
     <button class="kid-btn gray mt" onclick="setGameMode(null)">返回</button>
   </div>`;
@@ -90,10 +90,37 @@ function puzzleCardsHtml() {
     </button>
   </div>`;
 }
+function adultPuzzleCards() {
+  const locked = puzzleLocked();
+  return `<div class="grid-2 mt">
+    <button class="kid-card puzzle-card" onclick="openPuzzle('sudoku')" ${locked ? 'disabled' : ''}>
+      <div style="font-size:54px">9️⃣</div>
+      <h3>数独</h3>
+      <p class="muted">把 1 到 9 填进每一行、每一列和每一个宫，不能重复。</p>
+      <span class="chip">${locked ? '明天再来' : '不计积分'}</span>
+    </button>
+    <button class="kid-card puzzle-card" onclick="openPuzzle('mines')" ${locked ? 'disabled' : ''}>
+      <div style="font-size:54px">💣</div>
+      <h3>扫雷</h3>
+      <p class="muted">根据数字推断哪里有雷，把空地全部翻开。</p>
+      <span class="chip">${locked ? '明天再来' : '不计积分'}</span>
+    </button>
+  </div>`;
+}
 function viewParentPuzzles() {
+  if (state.ui.gameMode === 'sudoku') return viewSudoku();
+  if (state.ui.gameMode === 'mines') return viewMines();
   if (state.ui.gameMode === 'g2048') return view2048();
   if (state.ui.gameMode === 'memory') return viewMemory();
-  return `<div class="section-head"><h2>益智小游戏</h2><span class="tiny">给孩子玩的，爸爸妈妈也可以一起</span></div>${puzzleCardsHtml()}`;
+  return `<div class="section-head"><h2>益智游戏</h2><span class="tiny">给爸爸妈妈的，不计积分</span></div>
+  ${puzzleTimeBar()}
+  <h3 class="mt">给大人</h3>
+  ${adultPuzzleCards()}
+  <h3 class="mt">和孩子一起</h3>
+  <div class="grid-2 mt">
+    <button class="kid-card puzzle-card" onclick="openPuzzle('g2048')" ${puzzleLocked() ? 'disabled' : ''}><div style="font-size:42px">🔢</div><h3>2048</h3><p class="muted">和孩子一样的合成游戏。</p></button>
+    <button class="kid-card puzzle-card" onclick="openPuzzle('memory')" ${puzzleLocked() ? 'disabled' : ''}><div style="font-size:42px">🃏</div><h3>翻牌记忆</h3><p class="muted">和孩子一样的翻牌游戏。</p></button>
+  </div>`;
 }
 
 /* ================= 2048 ================= */
@@ -280,5 +307,268 @@ function viewMemory() {
     </div>
     ${memory.won ? '<h3 class="mt">🎉 全部配好啦！这个游戏不给积分。</h3>' : '<p class="tiny mt">一次翻两张，图案一样就留在外面。</p>'}
     <button class="btn mt" onclick="memoryNew();render()">再来一局</button>
+  </div>`;
+}
+
+/* ================= 数独（家长，不计积分） ================= */
+const sudoku = { puzzle: null, given: null, sel: null, owner: '' };
+function sudokuBlank() { return Array.from({ length: 9 }, () => Array(9).fill(0)); }
+function sudokuOk(grid, r, c, n) {
+  for (let i = 0; i < 9; i++) if (grid[r][i] === n || grid[i][c] === n) return false;
+  const br = Math.floor(r / 3) * 3;
+  const bc = Math.floor(c / 3) * 3;
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if (grid[br + i][bc + j] === n) return false;
+  return true;
+}
+function sudokuShuffle(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = a[i]; a[i] = a[j]; a[j] = tmp;
+  }
+  return a;
+}
+function sudokuFill(grid) {
+  const nums = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+  function rec() {
+    for (let r = 0; r < 9; r++) for (let c = 0; c < 9; c++) {
+      if (grid[r][c]) continue;
+      for (const n of sudokuShuffle(nums)) {
+        if (!sudokuOk(grid, r, c, n)) continue;
+        grid[r][c] = n;
+        if (rec()) return true;
+        grid[r][c] = 0;
+      }
+      return false;
+    }
+    return true;
+  }
+  return rec();
+}
+function sudokuSolutions(grid, cap) {
+  let count = 0;
+  function rec() {
+    if (count >= cap) return;
+    let r = -1; let c = -1; let best = 10;
+    for (let i = 0; i < 9; i++) for (let j = 0; j < 9; j++) {
+      if (grid[i][j]) continue;
+      let opts = 0;
+      for (let n = 1; n <= 9; n++) if (sudokuOk(grid, i, j, n)) opts++;
+      if (opts < best) { best = opts; r = i; c = j; }
+    }
+    if (r < 0) { count += 1; return; }
+    if (best === 0) return;
+    for (let n = 1; n <= 9; n++) {
+      if (!sudokuOk(grid, r, c, n)) continue;
+      grid[r][c] = n;
+      rec();
+      grid[r][c] = 0;
+      if (count >= cap) return;
+    }
+  }
+  rec();
+  return count;
+}
+function sudokuNew() {
+  const full = sudokuBlank();
+  sudokuFill(full);
+  const puzzle = full.map((row) => row.slice());
+  const holes = sudokuShuffle(Array.from({ length: 81 }, (_, i) => i));
+  let removed = 0;
+  holes.forEach((idx) => {
+    if (removed >= 46) return;
+    const r = Math.floor(idx / 9);
+    const c = idx % 9;
+    const keep = puzzle[r][c];
+    puzzle[r][c] = 0;
+    const copy = puzzle.map((row) => row.slice());
+    if (sudokuSolutions(copy, 2) === 1) removed += 1;
+    else puzzle[r][c] = keep;
+  });
+  const given = puzzle.map((row) => row.map((n) => n > 0));
+  Object.assign(sudoku, { puzzle, given, sel: [0, 0], owner: session.userId });
+}
+function sudokuEnsure() {
+  if (!sudoku.puzzle || sudoku.owner !== session.userId) sudokuNew();
+}
+function sudokuConflict(r, c) {
+  const n = sudoku.puzzle[r][c];
+  if (!n) return false;
+  for (let i = 0; i < 9; i++) {
+    if (i !== c && sudoku.puzzle[r][i] === n) return true;
+    if (i !== r && sudoku.puzzle[i][c] === n) return true;
+  }
+  const br = Math.floor(r / 3) * 3;
+  const bc = Math.floor(c / 3) * 3;
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+    if ((br + i !== r || bc + j !== c) && sudoku.puzzle[br + i][bc + j] === n) return true;
+  }
+  return false;
+}
+function sudokuSolved() {
+  for (let r = 0; r < 9; r++) for (let c = 0; c < 9; c++) {
+    if (!sudoku.puzzle[r][c] || sudokuConflict(r, c)) return false;
+  }
+  return true;
+}
+function sudokuSelect(r, c) {
+  if (puzzleLocked()) return;
+  sudoku.sel = [r, c];
+  render();
+}
+function sudokuPut(n) {
+  if (puzzleLocked() || !sudoku.sel) return;
+  const r = sudoku.sel[0];
+  const c = sudoku.sel[1];
+  if (sudoku.given[r][c]) return;
+  sudoku.puzzle[r][c] = n;
+  playTap();
+  if (sudokuSolved()) playSuccess();
+  render();
+}
+function viewSudoku() {
+  if (puzzleLocked()) return puzzleLockedView();
+  sudokuEnsure();
+  const done = sudokuSolved();
+  const cells = [];
+  for (let r = 0; r < 9; r++) for (let c = 0; c < 9; c++) {
+    const n = sudoku.puzzle[r][c];
+    const on = sudoku.sel && sudoku.sel[0] === r && sudoku.sel[1] === c;
+    const cls = ['sdk-cell', sudoku.given[r][c] ? 'given' : '', on ? 'on' : '', n && sudokuConflict(r, c) ? 'bad' : '', c % 3 === 2 ? 'box-r' : '', r % 3 === 2 ? 'box-b' : ''].filter(Boolean).join(' ');
+    cells.push(`<button class="${cls}" onclick="sudokuSelect(${r},${c})" aria-label="第${r + 1}行第${c + 1}列">${n || ''}</button>`);
+  }
+  return `
+  <div class="row between mb"><button class="btn" onclick="setGameMode(null)">← 返回</button><b>数独 · 不计积分</b></div>
+  ${puzzleTimeBar()}
+  <div class="kid-card center mt">
+    <div class="sdk-grid">${cells.join('')}</div>
+    <div class="sdk-pad mt">
+      ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button class="kid-btn blue" onclick="sudokuPut(${n})">${n}</button>`).join('')}
+      <button class="kid-btn gray" onclick="sudokuPut(0)">擦掉</button>
+    </div>
+    ${done ? '<h3 class="mt">🎉 解开了。这个游戏不给积分。</h3>' : '<p class="tiny mt">先点一格，再点数字。题目里印好的数字不能改。</p>'}
+    <button class="btn mt" onclick="sudokuNew();render()">新的一局</button>
+  </div>`;
+}
+
+/* ================= 扫雷（家长，不计积分） ================= */
+const MINES_LEVELS = {
+  easy: { rows: 9, cols: 9, mines: 10, name: '初级' },
+  mid: { rows: 16, cols: 16, mines: 40, name: '中级' },
+};
+const mines = { level: 'easy', board: [], started: false, over: false, won: false, flagMode: false, owner: '' };
+function minesSpec() { return MINES_LEVELS[mines.level] || MINES_LEVELS.easy; }
+function minesNew(level) {
+  if (level && MINES_LEVELS[level]) mines.level = level;
+  const spec = minesSpec();
+  const board = [];
+  for (let r = 0; r < spec.rows; r++) {
+    const row = [];
+    for (let c = 0; c < spec.cols; c++) row.push({ mine: false, open: false, flag: false, near: 0 });
+    board.push(row);
+  }
+  Object.assign(mines, { board, started: false, over: false, won: false, owner: session.userId });
+}
+function minesEnsure() {
+  if (!mines.board.length || mines.owner !== session.userId) minesNew();
+}
+function minesNeighbors(r, c) {
+  const out = [];
+  const spec = minesSpec();
+  for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+    if (!dr && !dc) continue;
+    const rr = r + dr; const cc = c + dc;
+    if (rr >= 0 && cc >= 0 && rr < spec.rows && cc < spec.cols) out.push(mines.board[rr][cc]);
+  }
+  return out;
+}
+function minesPlace(safeR, safeC) {
+  const spec = minesSpec();
+  const spots = [];
+  for (let r = 0; r < spec.rows; r++) for (let c = 0; c < spec.cols; c++) {
+    if (Math.abs(r - safeR) <= 1 && Math.abs(c - safeC) <= 1) continue;
+    spots.push([r, c]);
+  }
+  sudokuShuffle(spots).slice(0, spec.mines).forEach(([r, c]) => { mines.board[r][c].mine = true; });
+  for (let r = 0; r < spec.rows; r++) for (let c = 0; c < spec.cols; c++) {
+    if (mines.board[r][c].mine) continue;
+    mines.board[r][c].near = minesNeighbors(r, c).filter((cell) => cell.mine).length;
+  }
+  mines.started = true;
+}
+function minesOpen(r, c) {
+  const spec = minesSpec();
+  if (r < 0 || c < 0 || r >= spec.rows || c >= spec.cols) return;
+  const cell = mines.board[r][c];
+  if (!cell || cell.open || cell.flag) return;
+  cell.open = true;
+  if (cell.mine) {
+    mines.over = true;
+    mines.board.forEach((row) => row.forEach((item) => { if (item.mine) item.open = true; }));
+    return;
+  }
+  if (cell.near === 0) {
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+      if (dr || dc) minesOpen(r + dr, c + dc);
+    }
+  }
+}
+function minesWon() {
+  return mines.board.every((row) => row.every((cell) => cell.mine || cell.open));
+}
+function minesFlagCount() {
+  return mines.board.reduce((n, row) => n + row.filter((cell) => cell.flag).length, 0);
+}
+function minesClick(r, c) {
+  if (puzzleLocked() || mines.over || mines.won) return;
+  const cell = mines.board[r][c];
+  if (!cell || cell.open) return;
+  if (mines.flagMode) {
+    if (!cell.open) cell.flag = !cell.flag;
+    playTap();
+    render();
+    return;
+  }
+  if (cell.flag) return;
+  if (!mines.started) minesPlace(r, c);
+  minesOpen(r, c);
+  if (!mines.over && minesWon()) { mines.won = true; playSuccess(); }
+  else if (mines.over) playError();
+  else playTap();
+  render();
+}
+function minesSetLevel(level) { minesNew(level); render(); }
+function minesToggleFlag() { mines.flagMode = !mines.flagMode; render(); }
+function viewMines() {
+  if (puzzleLocked()) return puzzleLockedView();
+  minesEnsure();
+  const spec = minesSpec();
+  const left = Math.max(0, spec.mines - minesFlagCount());
+  const cells = [];
+  mines.board.forEach((row, r) => row.forEach((cell, c) => {
+    let text = '';
+    let cls = 'mine-cell';
+    if (cell.open) {
+      cls += cell.mine ? ' boom' : ' open';
+      text = cell.mine ? '💣' : (cell.near ? String(cell.near) : '');
+      if (cell.near) cls += ' n' + cell.near;
+    } else if (cell.flag) text = '🚩';
+    cells.push(`<button class="${cls}" onclick="minesClick(${r},${c})" aria-label="${cell.open ? text || '空' : '未翻开'}">${text}</button>`);
+  }));
+  return `
+  <div class="row between mb"><button class="btn" onclick="setGameMode(null)">← 返回</button><b>扫雷 · 不计积分</b></div>
+  ${puzzleTimeBar()}
+  <div class="kid-card center mt">
+    <div class="row wrap-row" style="justify-content:center">
+      <button class="btn sm ${mines.level === 'easy' ? 'primary' : ''}" onclick="minesSetLevel('easy')">初级 9×9</button>
+      <button class="btn sm ${mines.level === 'mid' ? 'primary' : ''}" onclick="minesSetLevel('mid')">中级 16×16</button>
+      <button class="btn sm ${mines.flagMode ? 'primary' : ''}" onclick="minesToggleFlag()">${mines.flagMode ? '正在插旗' : '翻开'}</button>
+      <span class="chip">剩余 ${left}</span>
+    </div>
+    <div class="mine-grid ${mines.level}" style="grid-template-columns:repeat(${spec.cols},1fr)">${cells.join('')}</div>
+    ${mines.won ? '<h3 class="mt">🎉 雷都标出来了。这个游戏不给积分。</h3>' : ''}
+    ${mines.over ? '<h3 class="mt">踩到雷了，再来一局吧。也不扣积分。</h3>' : ''}
+    ${!mines.won && !mines.over ? '<p class="tiny mt">点格子翻开。先按「插旗」再点，可以标出怀疑有雷的地方。</p>' : ''}
+    <button class="btn mt" onclick="minesNew();render()">新的一局</button>
   </div>`;
 }

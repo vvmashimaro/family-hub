@@ -357,3 +357,38 @@ input[type=range] { width: 100%; accent-color: var(--brand); height: 32px; }
 .mem-card { aspect-ratio: 1; border: none; border-radius: 14px; background: #3b7dd8; color: #fff; font-size: 28px; font-weight: 800; box-shadow: 0 4px 0 #2a5ea6; }
 .mem-card.up { background: #fff7ea; color: inherit; box-shadow: 0 4px 0 #f0dfcb; }
 .mem-card.done { background: #e7f6ee; box-shadow: 0 4px 0 #b7e0c8; }
+
+/* ---------- trip flip ---------- */
+.trip-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.trip-turn { min-width: 56px; min-height: 56px; font-size: 34px; line-height: 1; border-radius: 16px; border: 1px solid var(--line); background: #fff; }
+.trip-turn:disabled { opacity: .35; }
+.trip-stage { perspective: 1400px; }
+.trip-sheet { transform-style: preserve-3d; transform-origin: center center; }
+.trip-sheet.flip-next { animation: tripPageNext .65s ease; }
+.trip-sheet.flip-prev { animation: tripPagePrev .65s ease; }
+@keyframes tripPageNext {
+  0% { transform: rotateY(-72deg) translateX(24px); opacity: .25; }
+  100% { transform: rotateY(0) translateX(0); opacity: 1; }
+}
+@keyframes tripPagePrev {
+  0% { transform: rotateY(72deg) translateX(-24px); opacity: .25; }
+  100% { transform: rotateY(0) translateX(0); opacity: 1; }
+}
+
+/* ---------- adult puzzles ---------- */
+.sdk-grid { display: grid; grid-template-columns: repeat(9, 1fr); width: min(420px, 100%); margin: 0 auto; background: #fff; border: 2px solid #3a2a1f; }
+.sdk-cell { min-height: 40px; aspect-ratio: 1; border: 1px solid #eadccb; background: #fff; font-size: 18px; font-weight: 800; padding: 0; }
+.sdk-cell.given { background: #fff4e4; color: #3a2a1f; }
+.sdk-cell.on { outline: 3px solid var(--blue); outline-offset: -3px; }
+.sdk-cell.bad { color: var(--red); background: #fde8e6; }
+.sdk-cell.box-r { border-right: 2px solid #3a2a1f; }
+.sdk-cell.box-b { border-bottom: 2px solid #3a2a1f; }
+.sdk-pad { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; max-width: 420px; margin-left: auto; margin-right: auto; }
+.mine-grid { display: grid; gap: 3px; width: min(420px, 100%); margin: 12px auto 0; }
+.mine-grid.mid { width: min(520px, 100%); }
+.mine-cell { min-height: 36px; aspect-ratio: 1; border: none; border-radius: 6px; background: #d7c4ae; font-weight: 800; font-size: 16px; padding: 0; }
+.mine-cell.open { background: #fff8ef; }
+.mine-cell.boom { background: #f3b2ab; }
+.mine-cell.n1 { color: #3b7dd8; } .mine-cell.n2 { color: #2f9e66; } .mine-cell.n3 { color: #d9443a; }
+.mine-cell.n4 { color: #6d4ad4; } .mine-cell.n5 { color: #a15c12; } .mine-cell.n6 { color: #1f7a8c; }
+.mine-cell.n7 { color: #3a2a1f; } .mine-cell.n8 { color: #7a6152; }
