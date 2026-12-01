@@ -17,125 +17,135 @@ setInterval(() => {
   document.querySelectorAll('[data-countdown]').forEach((el) => { el.innerHTML = countdownHtml(el.getAttribute('data-countdown')); });
 }, 1000);
 
-/* ================= 旅行（含行李和本地附件） ================= */
-function itinerarySorted(list) {
-  return (list || []).slice().sort((a, b) => {
-    const da = a.date || '9999-99-99';
-    const db = b.date || '9999-99-99';
-    if (da !== db) return da < db ? -1 : 1;
-    const ta = a.time || '99:99';
-    const tb = b.time || '99:99';
-    if (ta !== tb) return ta < tb ? -1 : 1;
-    return String(a.title || '').localeCompare(String(b.title || ''), 'zh');
-  });
+/* ================= 旅行（多份计划、行李和本地附件） ================= */
+let tripCreating = false;
+let tripFlipClass = '';
+function ensureTrips() {
+  if (!state.public.trips || !state.public.trips.length) {
+    state.public.trips = [normalizeTrip(state.public.trip || {}, 'trip-srilanka')];
+    delete state.public.trip;
+    state.public.tripIndex = 0;
+  }
+  const i = parseInt(state.public.tripIndex, 10);
+  state.public.tripIndex = i >= 0 && i < state.public.trips.length ? i : 0;
+  return state.public.trips;
 }
-function itineraryGroups(list) {
-  const groups = [];
-  itinerarySorted(list).forEach((item) => {
-    const key = item.date || '';
-    let g = groups.find((x) => x.date === key);
-    if (!g) { g = { date: key, items: [] }; groups.push(g); }
-    g.items.push(item);
-  });
-  return groups;
+function currentTrip() {
+  const list = ensureTrips();
+  return list[state.public.tripIndex];
 }
-let tripDraftId = null;
+function nextTripStart() {
+  const list = ensureTrips().slice().filter((t) => t.start);
+  list.sort((a, b) => String(a.start).localeCompare(String(b.start)));
+  const today = todayStr();
+  const upcoming = list.find((t) => String(t.start).slice(0, 10) >= today);
+  return (upcoming || list[0] || {}).start || '';
+}
+function takeTripFlip() {
+  const cls = tripFlipClass;
+  tripFlipClass = '';
+  return cls;
+}
+function tripTurn(dir) {
+  const list = ensureTrips();
+  const next = state.public.tripIndex + dir;
+  if (next < 0 || next >= list.length) return;
+  state.public.tripIndex = next;
+  tripFlipClass = dir > 0 ? 'flip-next' : 'flip-prev';
+  save();
+  render();
+}
+function tripLines(text) {
+  return String(text || '').split('\n').map((s) => s.trim()).filter(Boolean);
+}
 function viewTrip() {
-  const t = state.public.trip;
+  const list = ensureTrips();
+  const i = state.public.tripIndex;
+  const t = list[i];
   const left = daysUntil(t.start);
   const end = parseLocal(t.start);
   if (end) end.setDate(end.getDate() + Math.max(1, t.days) - 1);
   const pk = state.public.packing;
   const packed = pk.filter((p) => p.done).length;
-  const openTodos = state.public.todos.filter((x) => !x.done && !x.archived).length;
-  const groups = itineraryGroups(t.itinerary);
+  const lines = (t.itinerary || []).map((line) => typeof line === 'string' ? line : '').filter(Boolean);
   let status;
   if (left === null) status = '还没有设置出发日期';
   else if (left > 0) status = `${fmtFullDate(t.start)} ${esc((t.start || '').slice(11, 16))} 出发`;
   else if (left > -t.days) status = `🌴 旅途中 · 第 ${1 - left} 天`;
   else status = '这次旅行已经结束，点「修改」规划下一次吧';
+  const flip = takeTripFlip();
   return `
-  <div class="hero teal">
-    <div class="row between"><div><div class="small" style="opacity:.85">✈️ 下一次旅行</div><h2>${esc(t.title)}</h2><div class="small" style="opacity:.9">${esc(t.dest)}</div></div><button class="btn sm" onclick="tripEdit()">修改</button></div>
-    <div class="countdown mt" data-countdown="${esc(t.start)}">${countdownHtml(t.start)}</div>
-    <p class="center small" style="margin:10px 0 0;opacity:.95">${status}</p>
+  <div class="trip-nav">
+    <button class="trip-turn" aria-label="上一趟旅行" onclick="tripTurn(-1)" ${i <= 0 ? 'disabled' : ''}>‹</button>
+    <span class="tiny">第 ${i + 1} / ${list.length} 趟</span>
+    <button class="trip-turn" aria-label="下一趟旅行" onclick="tripTurn(1)" ${i >= list.length - 1 ? 'disabled' : ''}>›</button>
   </div>
-  <div class="grid-3 mt">
-    <div class="card center"><div class="small muted">日期</div><b>${fmtDate(t.start)} – ${end ? fmtDate(todayStr(end)) : ''}</b><div class="tiny">${t.days} 天</div></div>
-    <button class="card center" style="cursor:pointer" onclick="document.getElementById('packing-box').scrollIntoView({behavior:'smooth',block:'start'})"><div class="small muted">行李</div><b>${packed}/${pk.length} 已装好</b><div class="progress green mt" style="margin-top:6px"><i style="width:${pk.length ? (packed / pk.length) * 100 : 0}%"></i></div></button>
-    <button class="card center" style="cursor:pointer" onclick="go('todos')"><div class="small muted">待办</div><b>${openTodos} 件未完成</b><div class="tiny">点击查看</div></button>
+  <div class="trip-stage mt">
+    <div class="trip-sheet ${flip}" id="trip-sheet">
+      <div class="hero teal">
+        <div class="row between wrap-row">
+          <div><div class="small" style="opacity:.85">✈️ 下一次旅行</div><h2>${esc(t.title)}</h2><div class="small" style="opacity:.9">${esc(t.dest)}</div></div>
+          <div class="row">
+            <button class="btn sm primary" onclick="tripCreate()">添加旅行</button>
+            <button class="btn sm" onclick="tripEdit()">修改</button>
+          </div>
+        </div>
+        <div class="countdown mt" data-countdown="${esc(t.start)}">${countdownHtml(t.start)}</div>
+        <p class="center small" style="margin:10px 0 0;opacity:.95">${status}</p>
+      </div>
+      <div class="grid-2 mt">
+        <div class="card center"><div class="small muted">日期</div><b>${fmtDate(t.start)} – ${end ? fmtDate(todayStr(end)) : ''}</b><div class="tiny">${t.days} 天</div></div>
+        <button class="card center" style="cursor:pointer" onclick="document.getElementById('packing-box').scrollIntoView({behavior:'smooth',block:'start'})"><div class="small muted">行李</div><b>${packed}/${pk.length} 已装好</b><div class="progress green mt" style="margin-top:6px"><i style="width:${pk.length ? (packed / pk.length) * 100 : 0}%"></i></div></button>
+      </div>
+      <div class="card mt">
+        <div class="card-title"><h3>🗺️ 行程安排</h3><span class="tiny">航班：${esc(t.flight || '')}</span></div>
+        <ul class="list">${lines.map((line) => `<li>📍 ${esc(line)}</li>`).join('') || '<li class="muted">还没有行程</li>'}</ul>
+      </div>
+      ${tripFilesHtml(t)}
+    </div>
   </div>
-  <div class="card mt">
-    <div class="card-title"><h3>🗺️ 行程安排</h3><button class="btn sm primary" onclick="itiOpen()">＋ 添加一站</button></div>
-    <p class="tiny">按日期排列，同一天里按时间先后。航班：${esc(t.flight || '未填')}</p>
-    ${groups.length ? groups.map((g) => `<div class="iti-day"><div class="tiny">${g.date ? fmtFullDate(g.date) : '还没定日期'}</div><ul class="list">${g.items.map((item) => `<li>
-      <span class="chip">${item.time ? esc(item.time) : '全天'}</span>
-      <div class="grow"><b>${esc(item.title)}</b>${item.note ? `<div class="tiny">${esc(item.note)}</div>` : ''}</div>
-      <button class="btn sm" onclick="itiOpen('${item.id}')">编辑</button>
-      <button class="icon-btn" aria-label="删除行程" onclick="itiDelete('${item.id}')">✕</button>
-    </li>`).join('')}</ul></div>`).join('') : '<div class="empty">还没有行程，加上第一站吧</div>'}
-  </div>
-  <div class="mt" id="packing-box">${viewPacking()}</div>
-  ${tripFilesHtml(t)}`;
+  <div class="mt" id="packing-box">${viewPacking()}</div>`;
+}
+function tripForm(t) {
+  const lines = (t && t.itinerary || []).map((line) => typeof line === 'string' ? line : '').join('\n');
+  return `
+  <div class="stack">
+    <label class="field">旅行名称<input id="tp-title" class="input" value="${esc(t ? t.title : '')}"></label>
+    <label class="field">路线 / 目的地<input id="tp-dest" class="input" value="${esc(t ? t.dest : '')}"></label>
+    <div class="grid-2">
+      <label class="field">出发时间<input id="tp-start" type="datetime-local" class="input" value="${esc(t ? dtInputValue(t.start) : '')}"></label>
+      <label class="field">天数<input id="tp-days" type="number" min="1" max="60" class="input" value="${t ? t.days : 3}"></label>
+    </div>
+    <label class="field">航班备注<input id="tp-flight" class="input" value="${esc(t ? t.flight : '')}"></label>
+    <label class="field">行程（每行一条）<textarea id="tp-iti" class="input" rows="6">${esc(lines)}</textarea></label>
+    <button class="btn primary block" onclick="tripSave()">${tripCreating ? '添加' : '保存'}</button>
+  </div>`;
+}
+function tripCreate() {
+  tripCreating = true;
+  openModal(`${modalHead('＋ 添加旅行')}${tripForm(null)}`);
 }
 function tripEdit() {
-  const t = state.public.trip;
-  openModal(`${modalHead('✏️ 修改旅行信息')}
-  <div class="stack">
-    <label class="field">旅行名称<input id="tp-title" class="input" value="${esc(t.title)}"></label>
-    <label class="field">路线 / 目的地<input id="tp-dest" class="input" value="${esc(t.dest)}"></label>
-    <div class="grid-2">
-      <label class="field">出发时间<input id="tp-start" type="datetime-local" class="input" value="${esc(dtInputValue(t.start))}"></label>
-      <label class="field">天数<input id="tp-days" type="number" min="1" max="60" class="input" value="${t.days}"></label>
-    </div>
-    <label class="field">航班备注<input id="tp-flight" class="input" value="${esc(t.flight)}"></label>
-    <button class="btn primary block" onclick="tripSave()">保存</button>
-  </div>`);
+  tripCreating = false;
+  openModal(`${modalHead('✏️ 修改旅行信息')}${tripForm(currentTrip())}`);
 }
 function tripSave() {
-  const t = state.public.trip;
   const start = val('tp-start');
   if (!val('tp-title') || !parseLocal(start)) { toast('请填写名称和出发时间'); return; }
-  Object.assign(t, {
+  const data = {
     title: val('tp-title'), dest: val('tp-dest'), start, flight: val('tp-flight'),
     days: clamp(parseInt(val('tp-days'), 10) || 1, 1, 60),
-  });
+    itinerary: tripLines(val('tp-iti')),
+  };
+  const created = tripCreating;
+  if (created) {
+    ensureTrips().push({ id: uid('trip'), files: [], ...data });
+    state.public.tripIndex = state.public.trips.length - 1;
+    tripFlipClass = 'flip-next';
+  } else Object.assign(currentTrip(), data);
+  tripCreating = false;
   save(); closeModal(); render();
-}
-function itiOpen(id) {
-  const t = state.public.trip;
-  const item = id ? (t.itinerary || []).find((x) => x.id === id) : null;
-  tripDraftId = item ? item.id : '';
-  openModal(`${modalHead(item ? '✏️ 编辑行程' : '＋ 添加行程')}
-  <div class="stack">
-    <div class="grid-2">
-      <label class="field">日期<input id="iti-date" type="date" class="input" value="${esc(item ? item.date || '' : (t.start || '').slice(0, 10))}"></label>
-      <label class="field">时间<input id="iti-time" type="time" class="input" value="${esc(item ? item.time || '' : '')}"></label>
-    </div>
-    <label class="field">这一站<input id="iti-title" class="input" value="${esc(item ? item.title : '')}" placeholder="例如：抵达科伦坡"></label>
-    <label class="field">备注<textarea id="iti-note" class="input">${esc(item ? item.note || '' : '')}</textarea></label>
-    <button class="btn primary block" onclick="itiSave()">保存</button>
-  </div>`);
-}
-function itiSave() {
-  const t = state.public.trip;
-  if (!Array.isArray(t.itinerary)) t.itinerary = [];
-  const title = val('iti-title');
-  const date = val('iti-date');
-  if (!title || !parseLocal(date)) { toast('请填写日期和这一站的名字'); return; }
-  const data = { date, time: val('iti-time'), title, note: val('iti-note') };
-  if (tripDraftId) {
-    const item = t.itinerary.find((x) => x.id === tripDraftId);
-    if (item) Object.assign(item, data);
-  } else t.itinerary.push({ id: uid('iti'), ...data });
-  save(); closeModal(); render();
-  toast('行程已保存', 'ok');
-}
-function itiDelete(id) {
-  if (!confirm('删除这一站行程？')) return;
-  const t = state.public.trip;
-  t.itinerary = (t.itinerary || []).filter((x) => x.id !== id);
-  save(); render();
+  toast(created ? '旅行已添加' : '已保存', 'ok');
 }
 function fileKind(type, name) {
   const t = String(type || '');
@@ -167,7 +177,7 @@ async function tripFileAdd(input) {
     toast('这个文件有点大（单个不超过 8 MB）。请换一份小一点的，比如压缩后的图片或 PDF。', 'err');
     return;
   }
-  const t = state.public.trip;
+  const t = currentTrip();
   if (!t.id) t.id = 'trip-srilanka';
   if (!Array.isArray(t.files)) t.files = [];
   const rec = { id: uid('tf'), tripId: t.id, name: file.name || '未命名文件', type: file.type || 'application/octet-stream', size: file.size, addedAt: Date.now(), blob: file };
@@ -217,7 +227,7 @@ async function tripFileDownload(id) {
 }
 async function tripFileDelete(id) {
   if (!confirm('从这台浏览器里删除这个文件？')) return;
-  const t = state.public.trip;
+  const t = currentTrip();
   t.files = (t.files || []).filter((f) => f.id !== id);
   try { await idbDel(id); } catch (e) { /* 清单仍会去掉 */ }
   save();
@@ -320,7 +330,7 @@ function viewPacking() {
   const cats = PACK_CATS.concat([...new Set(pk.map((p) => p.cat))].filter((c) => !PACK_CATS.includes(c)));
   return `
   <div class="card" id="packing-card">
-    <div class="row between"><h3>🧳 ${esc(state.public.trip.title)} 行李</h3><b>${done}/${pk.length}</b></div>
+    <div class="row between"><h3>🧳 ${esc(currentTrip().title)} 行李</h3><b>${done}/${pk.length}</b></div>
     <div class="progress green mt"><i style="width:${pk.length ? (done / pk.length) * 100 : 0}%"></i></div>
     <div class="row wrap-row mt">
       <input id="pk-name" class="input grow" style="min-width:180px" placeholder="要带什么？" onkeydown="if(event.key==='Enter')packAdd()">

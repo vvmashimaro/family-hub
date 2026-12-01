@@ -262,7 +262,7 @@ function vaultSave() {
 function viewVault() {
   if (!isParent()) return '<div class="empty">🔒 只有爸爸妈妈可以查看</div>';
   const V = state.parents.vault;
-  const tripStart = state.public.trip.start;
+  const tripStart = nextTripStart();
   return `
   <div class="card" style="background:#fffaf0">
     <div class="row between"><h3>🔐 家长保险箱</h3><button class="btn sm" onclick="vaultEdit()">✏️ 编辑</button></div>
