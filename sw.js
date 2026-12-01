@@ -1,5 +1,6 @@
-// 离线缓存：首次打开后，再次访问即使断网也能使用。修改任何静态文件后请把版本号 +1。
-const CACHE = 'family-hub-pro-v6';
+// 只缓存静态文件。修改静态文件后请把 CACHE 版本号 +1。
+// 不要缓存 api/：家庭数据和文件必须每次向服务器要，也不能把未登录的响应留下来。
+const CACHE = 'family-hub-pro-v7';
 const ASSETS = [
   './',
   './index.html',
@@ -35,10 +36,13 @@ self.addEventListener('activate', (e) => {
   );
 });
 
-// Stale-while-revalidate：先用缓存秒开，同时在后台拉取新版本。
+// 静态文件用 stale-while-revalidate。API 和上传文件一律走网络，不写入缓存。
 self.addEventListener('fetch', (e) => {
   const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.indexOf('/api/') !== -1) return;
+  if (req.method !== 'GET') return;
   e.respondWith(
     caches.open(CACHE).then((cache) =>
       cache.match(req, { ignoreSearch: true }).then((cached) => {

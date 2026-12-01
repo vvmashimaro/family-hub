@@ -71,18 +71,21 @@ function normalizeTrip(trip, fallbackId) {
   return t;
 }
 function migrateTrips(pub) {
-  const hasList = Array.isArray(pub.trips) && pub.trips.length > 0;
-  if (!hasList) {
-    const src = isPlainObject(pub.trip) ? pub.trip : {};
-    pub.trips = [normalizeTrip(src, 'trip-srilanka')];
-  } else {
+  const hasList = Array.isArray(pub.trips);
+  const legacy = isPlainObject(pub.trip) ? pub.trip : null;
+  const legacyUseful = legacy && (legacy.title || legacy.dest || legacy.start || (Array.isArray(legacy.itinerary) && legacy.itinerary.length));
+  if (hasList && pub.trips.length) {
     pub.trips = pub.trips.map((t, i) => normalizeTrip(t, 'trip-' + (i + 1)));
+  } else if (legacyUseful) {
+    pub.trips = [normalizeTrip(legacy, 'trip-1')];
+  } else if (!hasList) {
+    pub.trips = [];
   }
   delete pub.trip;
   const idx = parseInt(pub.tripIndex, 10);
-  pub.tripIndex = idx >= 0 && idx < pub.trips.length ? idx : 0;
+  pub.tripIndex = pub.trips.length && idx >= 0 && idx < pub.trips.length ? idx : 0;
 }
-/** 把旧存档补成现在的结构。只在读取时跑一次，结果会写回 localStorage。 */
+/** 把旧备份补成现在的结构。不会写入浏览器存储。 */
 function migrateState(s) {
   if (!isPlainObject(s)) return s;
   if (!isPlainObject(s.profiles)) s.profiles = {};
@@ -90,15 +93,14 @@ function migrateState(s) {
     const base = USERS[id];
     if (!base) return;
     if (!isPlainObject(s.profiles[id])) {
-      s.profiles[id] = { name: base.name, tagline: base.tagline, avatar: base.avatar, nick: '', pin: INITIAL_PIN };
+      s.profiles[id] = { name: base.name, tagline: base.tagline, avatar: base.avatar, nick: '', photo: '' };
     }
     const p = s.profiles[id];
     if (!p.name) p.name = base.name;
     if (!p.tagline) p.tagline = base.tagline;
     if (!p.avatar) p.avatar = base.avatar;
     if (p.nick == null) p.nick = '';
-    const pin = String(p.pin || '');
-    if (!/^\d{6}$/.test(pin) || RETIRED_DEMO_PINS.includes(pin)) p.pin = INITIAL_PIN;
+    delete p.pin;
   });
 
   if (!isPlainObject(s.public)) s.public = {};
@@ -183,79 +185,170 @@ function migrateState(s) {
   return s;
 }
 
-function loadState() {
-  const raw = localStorage.getItem(STORAGE_KEY);
-  if (!raw) return clone(DEFAULT_STATE);
-  try {
-    const parsed = JSON.parse(raw);
-    if (!isPlainObject(parsed)) throw new Error('bad');
-    const next = mergeDefaults(migrateState(parsed), DEFAULT_STATE);
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); } catch (_) { /* 空间不足时先用内存里的新结构 */ }
-    return next;
-  } catch (e) {
-    console.warn('本地数据损坏，已备份并恢复演示数据', e);
-    try { localStorage.setItem(STORAGE_KEY + '_BROKEN', raw); } catch (_) { /* ignore */ }
-    return clone(DEFAULT_STATE);
-  }
+let state = clone(DEFAULT_STATE);
+let stateRevision = 0;
+let stateReady = false;
+let publicProfiles = {};
+let saveTimer = null;
+let saveDirty = false;
+let saveGate = Promise.resolve();
+let saveErrorShown = false;
+const SAVE_LIMIT = 8 * 1024 * 1024;
+
+function indexProfiles(list) {
+  const map = {};
+  (list || []).forEach((p) => { if (p && p.id) map[p.id] = p; });
+  return map;
+}
+function profileRecord(p) {
+  return {
+    name: p.name || '',
+    tagline: p.tagline || '',
+    avatar: p.avatar || '',
+    nick: p.nick || '',
+    photo: p.photoId ? ('api/file.php?id=' + p.photoId) : (p.photo || ''),
+  };
+}
+function applyServerState(doc, profiles, revision) {
+  const base = isPlainObject(doc) ? doc : {};
+  const next = mergeDefaults(migrateState(base), DEFAULT_STATE);
+  const map = indexProfiles(profiles);
+  publicProfiles = map;
+  next.profiles = {};
+  USER_ORDER.forEach((id) => {
+    const row = map[id];
+    if (row) next.profiles[id] = profileRecord(row);
+    else {
+      const u = USERS[id];
+      next.profiles[id] = { name: u.name, tagline: u.tagline, avatar: u.avatar, nick: '', photo: '' };
+    }
+  });
+  state = next;
+  stateRevision = revision || 0;
 }
 
-let state = loadState();
+function stateForServer() {
+  const copy = clone(state);
+  if (copy.profiles) delete copy.profiles;
+  if (!isParent() && copy.parents) delete copy.parents.vault;
+  return copy;
+}
+
+async function api(path, opts = {}) {
+  const headers = { Accept: 'application/json' };
+  if (opts.body && typeof opts.body === 'string') headers['Content-Type'] = 'application/json';
+  const res = await fetch(path, {
+    credentials: 'same-origin',
+    ...opts,
+    headers: { ...headers, ...(opts.headers || {}) },
+  });
+  let data = {};
+  const text = await res.text();
+  if (text) {
+    try { data = JSON.parse(text); } catch (_) { data = {}; }
+  }
+  if (!res.ok || data.ok === false) {
+    const err = new Error(data.error || (res.status === 401 ? '请先登录' : '请求失败'));
+    err.status = res.status;
+    err.retryAfter = data.retryAfter || 0;
+    if (res.status === 401 && session.userId && !String(path).includes('login.php')) {
+      session.userId = null;
+      stateReady = false;
+      toast('登录已过期，请重新输入 PIN', 'err');
+      render();
+    }
+    throw err;
+  }
+  return data;
+}
+
+async function loadStateFromServer() {
+  const data = await api('api/state.php');
+  applyServerState(data.state, data.profiles, data.revision);
+  stateReady = true;
+  saveDirty = false;
+  saveErrorShown = false;
+}
 
 function save() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    return true;
-  } catch (e) {
-    console.error(e);
-    toast('保存失败：浏览器存储空间不足，请删除一些照片后再试', 'err');
+  if (!stateReady || !session.userId) return false;
+  let payload;
+  try { payload = JSON.stringify(stateForServer()); } catch (e) {
+    toast('保存失败', 'err');
     return false;
+  }
+  if (payload.length > SAVE_LIMIT) {
+    toast('内容太大，请少放一些照片后再试', 'err');
+    return false;
+  }
+  saveDirty = true;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => { flushSave(); }, 400);
+  return true;
+}
+
+function flushSave() {
+  if (!stateReady || !session.userId) return saveGate;
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  if (!saveDirty) return saveGate;
+  saveDirty = false;
+  const payload = JSON.stringify({ state: stateForServer() });
+  const run = () => sendState(payload);
+  saveGate = saveGate.then(run, run);
+  return saveGate;
+}
+
+async function sendState(payload) {
+  try {
+    const res = await fetch('api/state.php', {
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: payload,
+    });
+    let data = {};
+    try { data = await res.json(); } catch (_) { data = {}; }
+    if (res.status === 401) {
+      session.userId = null;
+      stateReady = false;
+      toast('登录已过期，请重新输入 PIN', 'err');
+      render();
+      return;
+    }
+    if (!res.ok || data.ok === false) throw new Error(data.error || '保存失败');
+    stateRevision = data.revision;
+    saveErrorShown = false;
+    if (saveDirty) flushSave();
+  } catch (e) {
+    saveDirty = true;
+    if (!saveErrorShown) {
+      saveErrorShown = true;
+      toast(e.message || '保存失败，请检查网络', 'err');
+    }
+    setTimeout(() => { if (saveDirty && stateReady) flushSave(); }, 4000);
   }
 }
 
-function resetDemoData() {
-  if (!confirm('确定要重置所有演示数据吗？\n所有本机记录（积分、照片、待办、旅行附件等）都会被清空。')) return;
-  stopAllTimers();
-  localStorage.removeItem(STORAGE_KEY);
-  state = clone(buildDefaultState());
-  save();
-  idbClear().catch(() => { /* 没有附件时忽略 */ });
-  closeModal();
-  toast('已恢复演示数据', 'ok');
-  render();
+function beaconState() {
+  if (!stateReady || !session.userId) return;
+  if (!saveDirty && !saveTimer) return;
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  const blob = new Blob([JSON.stringify({ state: stateForServer() })], { type: 'application/json' });
+  if (navigator.sendBeacon) navigator.sendBeacon('api/state.php', blob);
+  else {
+    fetch('api/state.php', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ state: stateForServer() }),
+      keepalive: true,
+    }).catch(() => {});
+  }
+  saveDirty = false;
 }
 
-/* ================= 旅行附件（只存在本机 IndexedDB） ================= */
-const FILE_DB = 'FAMILY_HUB_PRO_FILES';
-const FILE_STORE = 'files';
-
-function idbOpen() {
-  return new Promise((resolve, reject) => {
-    if (!window.indexedDB) { reject(new Error('这台浏览器不能在本地保存文件')); return; }
-    const req = indexedDB.open(FILE_DB, 1);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains(FILE_STORE)) {
-        const os = db.createObjectStore(FILE_STORE, { keyPath: 'id' });
-        os.createIndex('tripId', 'tripId', { unique: false });
-      }
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error('打不开本地文件库'));
-  });
-}
-function idbStore(mode, fn) {
-  return idbOpen().then((db) => new Promise((resolve, reject) => {
-    const tx = db.transaction(FILE_STORE, mode);
-    const req = fn(tx.objectStore(FILE_STORE));
-    tx.oncomplete = () => resolve(req ? req.result : undefined);
-    tx.onerror = () => reject(tx.error || new Error('保存文件失败'));
-    tx.onabort = () => reject(tx.error || new Error('保存文件失败'));
-  }));
-}
-function idbPut(rec) { return idbStore('readwrite', (store) => store.put(rec)); }
-function idbGet(id) { return idbStore('readonly', (store) => store.get(id)); }
-function idbDel(id) { return idbStore('readwrite', (store) => store.delete(id)); }
-function idbClear() { return idbStore('readwrite', (store) => store.clear()); }
 function fileSizeLabel(n) {
   const v = Number(n) || 0;
   if (v < 1024) return v + ' B';
@@ -273,7 +366,17 @@ function safeUrl(u) {
 }
 function safeImg(src) {
   const s = String(src || '');
-  return /^data:image\/(jpeg|png|webp|gif);base64,/i.test(s) ? s : '';
+  if (/^data:image\/(jpeg|png|webp|gif);base64,/i.test(s)) return s;
+  if (/^api\/file\.php\?id=[a-f0-9]{32}$/.test(s)) return s;
+  return '';
+}
+function dataUrlToBlob(dataUrl) {
+  const m = String(dataUrl).match(/^data:([^;,]+);base64,([\s\S]*)$/);
+  if (!m) throw new Error('图片格式不对');
+  const bin = atob(m[2]);
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return new Blob([arr], { type: m[1] || 'image/jpeg' });
 }
 function uid(prefix = 'id') { return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 function todayStr(d = new Date()) {
@@ -348,16 +451,15 @@ function dtInputValue(s) {
 function person(id) {
   const base = USERS[id];
   if (!base) return null;
-  const p = (state && state.profiles && state.profiles[id]) || {};
-  const pin = String(p.pin || '');
+  const p = (state && state.profiles && state.profiles[id]) || publicProfiles[id] || {};
+  const photo = p.photo || (p.photoId ? ('api/file.php?id=' + p.photoId) : '');
   return {
     ...base,
     name: p.name || base.name,
     tagline: p.tagline || base.tagline,
     avatar: p.avatar || base.avatar,
-    photo: safeImg(p.photo),
+    photo: session.userId ? safeImg(photo) : '',
     nick: p.nick || '',
-    pin: /^\d{6}$/.test(pin) ? pin : INITIAL_PIN,
   };
 }
 /** 头像：上传过照片就显示照片，否则显示表情。 */
@@ -558,7 +660,7 @@ function compressImage(file, maxSize = 1000, quality = 0.7) {
   });
 }
 
-/** 头像照片：从中间裁成正方形，缩到 size×size 的 JPEG，存进 localStorage 也不会太占地方。 */
+/** 头像照片：从中间裁成正方形，缩到 size×size 的 JPEG，再上传到家里的服务器。 */
 function squareImage(file, size = AVATAR_PHOTO_SIZE, quality = 0.82) {
   return new Promise((resolve, reject) => {
     if (!file || !/^image\//.test(file.type)) { reject(new Error('请选择一张照片')); return; }
@@ -602,22 +704,13 @@ async function handleImageInput(input, callbackName, arg) {
 }
 
 /* ================= 登录 ================= */
-let session = { userId: sessionStorage.getItem(SESSION_KEY) };
-if (session.userId && !USERS[session.userId]) session.userId = null;
-
-const login = { selected: null, buffer: '' };
-const MAX_PIN_TRIES = 5;
-const LOCK_MS = 30000;
-
-function getLock() {
-  try { return JSON.parse(sessionStorage.getItem(LOCK_KEY)) || { tries: 0, until: 0 }; } catch (_) { return { tries: 0, until: 0 }; }
-}
-function setLock(l) { sessionStorage.setItem(LOCK_KEY, JSON.stringify(l)); }
+let session = { userId: null };
+const login = { selected: null, buffer: '', lockUntil: 0, busy: false };
 
 function renderLogin() {
   const u = login.selected ? person(login.selected) : null;
-  const lock = getLock();
-  const locked = lock.until > Date.now();
+  const locked = login.lockUntil > Date.now();
+  const wait = locked ? Math.ceil((login.lockUntil - Date.now()) / 1000) : 0;
   return `
   <div class="login">
     <div class="login-sky" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
@@ -627,12 +720,10 @@ function renderLogin() {
     <div class="avatar-grid">
       ${USER_ORDER.map((id, i) => {
         const x = person(id);
-        const hint = x.pin === INITIAL_PIN ? `初始 PIN ${INITIAL_PIN}` : '已设置个人 PIN';
         return `<button class="avatar-btn ${login.selected === id ? 'on' : ''} ${x.role}" style="--i:${i}" onclick="selectLoginUser('${id}')">
           ${avatarHtml(x)}
           <span class="name">${esc(x.name)}</span>
           <span class="tiny">${esc(x.tagline)}</span>
-          <span class="demo-pin">${hint}</span>
         </button>`;
       }).join('')}
     </div>
@@ -640,18 +731,15 @@ function renderLogin() {
     <div class="pin-box">
       <div class="muted pin-who">${avatarHtml(u, 'xs')} ${esc(u.name)}，请输入 PIN</div>
       <div class="pin-dots" id="pin-dots">${pinDotsHtml()}</div>
-      ${locked ? `<p class="chip red" id="lock-msg">输错次数太多，请 ${Math.ceil((lock.until - Date.now()) / 1000)} 秒后再试</p>` : ''}
+      ${locked ? `<p class="chip red" id="lock-msg">尝试次数太多，请 ${wait} 秒后再试</p>` : ''}
       <div class="pin-pad">
-        ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button onclick="pinPress('${n}')" ${locked ? 'disabled' : ''}>${n}</button>`).join('')}
-        <button onclick="pinClear()" style="font-size:16px">清空</button>
-        <button onclick="pinPress('0')" ${locked ? 'disabled' : ''}>0</button>
-        <button onclick="pinBack()" aria-label="删除">⌫</button>
+        ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button onclick="pinPress('${n}')" ${locked || login.busy ? 'disabled' : ''}>${n}</button>`).join('')}
+        <button onclick="pinClear()" style="font-size:16px" ${login.busy ? 'disabled' : ''}>清空</button>
+        <button onclick="pinPress('0')" ${locked || login.busy ? 'disabled' : ''}>0</button>
+        <button onclick="pinBack()" aria-label="删除" ${login.busy ? 'disabled' : ''}>⌫</button>
       </div>
     </div>` : ''}
-    <div class="demo-banner">
-      新打开时，每个人的初始 PIN 都是 <strong>${INITIAL_PIN}</strong>。改过之后以 ⚙️ 设置里的为准，登录页不再显示新 PIN。数据只留在这台浏览器里，不会上传。
-      <div class="mt"><button class="btn sm" onclick="resetDemoData()">↺ 重置演示数据</button></div>
-    </div>
+    <p class="login-note">家庭数据保存在自己的服务器上，登录之后才能查看和修改。请保管好 PIN。</p>
   </div>`;
 }
 
@@ -662,8 +750,7 @@ function selectLoginUser(id) {
   render();
 }
 function pinPress(d) {
-  const lock = getLock();
-  if (lock.until > Date.now()) return;
+  if (login.busy || login.lockUntil > Date.now()) return;
   if (login.buffer.length >= 6) return;
   login.buffer += d;
   playTap();
@@ -683,50 +770,58 @@ function renderPinDots() {
   if (!el) return;
   el.innerHTML = pinDotsHtml();
 }
-function checkPin() {
-  const u = person(login.selected);
-  if (!u) return;
-  if (login.buffer === u.pin) {
-    setLock({ tries: 0, until: 0 });
-    doLogin(u.id);
-    return;
-  }
-  const lock = getLock();
-  lock.tries += 1;
-  if (lock.tries >= MAX_PIN_TRIES) {
-    lock.until = Date.now() + LOCK_MS;
-    lock.tries = 0;
-    setTimeout(() => { if (!session.userId) render(); }, LOCK_MS + 100);
-  }
-  setLock(lock);
-  playError();
+async function checkPin() {
+  const id = login.selected;
+  const pin = login.buffer;
+  if (!id || login.busy) return;
+  login.busy = true;
   login.buffer = '';
-  const dots = document.getElementById('pin-dots');
-  if (dots) { dots.classList.remove('shake'); void dots.offsetWidth; dots.classList.add('shake'); }
-  setTimeout(() => {
-    if (lock.until > Date.now()) { render(); toast('输错太多次，请稍等 30 秒', 'err'); }
-    else { renderPinDots(); toast('PIN 不对，再试一次'); }
-  }, 400);
+  try {
+    await api('api/login.php', { method: 'POST', body: JSON.stringify({ id, pin }) });
+    login.lockUntil = 0;
+    await doLogin(id);
+  } catch (e) {
+    playError();
+    const dots = document.getElementById('pin-dots');
+    if (dots) { dots.classList.remove('shake'); void dots.offsetWidth; dots.classList.add('shake'); }
+    if (e.retryAfter) {
+      login.lockUntil = Date.now() + e.retryAfter * 1000;
+      setTimeout(() => { if (!session.userId) render(); }, e.retryAfter * 1000 + 50);
+      render();
+      toast(e.message || '尝试次数太多，请稍后再试', 'err');
+    } else {
+      renderPinDots();
+      toast(e.message || 'PIN 不对，再试一次');
+    }
+  } finally {
+    login.busy = false;
+  }
 }
-function doLogin(id) {
-  session.userId = id;
-  sessionStorage.setItem(SESSION_KEY, id);
+async function doLogin(id) {
   login.selected = null;
   login.buffer = '';
+  await loadStateFromServer();
+  session.userId = id;
   view.space = 'mine';
   view.tab = { mine: person(id).defaultTab, public: 'todos' };
-  state.ui.gameMode = null;
-  save();
+  if (state.ui) state.ui.gameMode = null;
   render();
   window.scrollTo(0, 0);
   playSuccess();
   toast(`欢迎回来，${person(id).name}！`, 'ok');
 }
-function logout() {
+async function logout() {
   stopAllTimers();
-  save();
+  try { await flushSave(); } catch (_) { /* 退出前尽量把改动送上去 */ }
+  try { await api('api/logout.php', { method: 'POST', body: '{}' }); } catch (_) { /* 本地仍然退出 */ }
   session.userId = null;
-  sessionStorage.removeItem(SESSION_KEY);
+  stateReady = false;
+  state = clone(DEFAULT_STATE);
+  saveDirty = false;
+  try {
+    const me = await api('api/me.php');
+    publicProfiles = indexProfiles(me.profiles);
+  } catch (_) { /* 登录页仍可用默认名字 */ }
   if (typeof clearKidSessions === 'function') clearKidSessions();
   closeModal();
   render();

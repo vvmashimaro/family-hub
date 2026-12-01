@@ -37,9 +37,8 @@ function viewNews() {
         <p class="small muted" style="margin:0">${esc(n.summary)}</p>
         <div class="row mt" style="margin-top:8px"><button class="btn sm" onclick="newsToggle('newsRead', '${n.id}')">${read ? '↩ 标为未读' : '✓ 已读'}</button><button class="btn sm ${star ? 'primary' : ''}" onclick="newsToggle('newsStarred', '${n.id}')">${star ? '★ 已收藏' : '☆ 收藏'}</button></div>
       </div>`;
-    }).join('') : '<div class="empty">这个频道今天没有内容</div>'}
-  </div>
-  <p class="tiny center">示例资讯：内容为演示用的虚构摘要，可在 <code>assets/data.js</code> 的 DAILY_NEWS 中替换为你自己的订阅源。</p>`;
+    }).join('') : '<div class="empty">还没有资讯</div>'}
+  </div>`;
 }
 
 /* ================= 创业笔记（爸爸、妈妈各自一本，互不读写） ================= */
@@ -218,7 +217,7 @@ function viewKidsAdmin() {
   </div>
   <div class="card mt">
     <div class="card-title"><h3>🛍️ 奖励商店管理</h3></div>
-    <ul class="list">${state.shop.map((it) => `<li><span style="font-size:24px">${esc(it.icon)}</span><b class="grow">${esc(it.name)}</b><span class="chip">${it.cost} 积分</span><button class="icon-btn" aria-label="下架" onclick="shopItemDel('${it.id}')">✕</button></li>`).join('')}</ul>
+    ${state.shop.length ? `<ul class="list">${state.shop.map((it) => `<li><span style="font-size:24px">${esc(it.icon)}</span><b class="grow">${esc(it.name)}</b><span class="chip">${it.cost} 积分</span><button class="icon-btn" aria-label="下架" onclick="shopItemDel('${it.id}')">✕</button></li>`).join('')}</ul>` : '<p class="tiny">还没有上架的奖励。</p>'}
     <div class="row wrap-row mt"><input id="si-icon" class="input" style="width:70px" value="🎁" maxlength="4"><input id="si-name" class="input grow" style="min-width:150px" placeholder="奖励名称"><input id="si-cost" class="input" style="width:100px" type="number" min="1" placeholder="积分"><button class="btn primary" onclick="shopItemAdd()">上架</button></div>
   </div>`;
 }
@@ -234,7 +233,7 @@ function vaultEdit() {
   if (!requireParent()) return;
   const V = state.parents.vault;
   openModal(`${modalHead('✏️ 编辑保险箱')}
-  <p class="tiny">⚠️ 数据只是以明文存在本机浏览器里，请只填演示/占位信息。</p>
+  <p class="tiny">只有登录后的爸爸妈妈能看到这些内容。它们存在家里的服务器上，请不要把备份文件外传。</p>
   <div class="stack">
     <h4>尺码</h4>
     ${V.sizes.map((z) => `<div class="row"><b style="width:44px">${esc(z.who)}</b><input id="vz-top-${z.id}" class="input" value="${esc(z.top)}" placeholder="上衣"><input id="vz-bottom-${z.id}" class="input" value="${esc(z.bottom)}" placeholder="裤"><input id="vz-shoe-${z.id}" class="input" value="${esc(z.shoe)}" placeholder="鞋"></div>`).join('')}
@@ -266,7 +265,7 @@ function viewVault() {
   return `
   <div class="card" style="background:#fffaf0">
     <div class="row between"><h3>🔐 家长保险箱</h3><button class="btn sm" onclick="vaultEdit()">✏️ 编辑</button></div>
-    <p class="tiny">只有爸爸妈妈登录后可见。这是演示版：内容为占位信息，存在本机浏览器里且<strong>没有加密</strong>。</p>
+    <p class="tiny">只有爸爸妈妈登录后可以查看。内容存在家里的服务器上，请不要把备份文件外传。</p>
   </div>
   <div class="grid-2 mt">
     <div class="card">
@@ -277,17 +276,17 @@ function viewVault() {
       </table>
     </div>
     <div class="card">
-      <div class="card-title"><h3>📶 家庭网络（示例）</h3></div>
+      <div class="card-title"><h3>📶 家庭网络</h3></div>
       <dl class="kv">
-        <dt>名称</dt><dd>${esc(V.network.ssid)}</dd>
-        <dt>密码</dt><dd class="row"><span class="mono">${vaultReveal ? esc(V.network.password) : '••••••••••'}</span><button class="btn sm" onclick="vaultToggleReveal()">${vaultReveal ? '隐藏' : '显示'}</button><button class="btn sm" onclick="vaultCopy(state.parents.vault.network.password)">复制</button></dd>
+        <dt>名称</dt><dd>${esc(V.network.ssid) || '<span class="muted">还没有填写</span>'}</dd>
+        <dt>密码</dt><dd class="row"><span class="mono">${V.network.password ? (vaultReveal ? esc(V.network.password) : '••••••••••') : '<span class="muted">还没有填写</span>'}</span>${V.network.password ? `<button class="btn sm" onclick="vaultToggleReveal()">${vaultReveal ? '隐藏' : '显示'}</button><button class="btn sm" onclick="vaultCopy(state.parents.vault.network.password)">复制</button>` : ''}</dd>
       </dl>
       <div class="card-title mt"><h3>☎️ 常用电话</h3></div>
-      <dl class="kv"><dt>${esc(V.phone.label)}</dt><dd><a href="tel:${esc(V.phone.number.replace(/[^\d+]/g, ''))}">${esc(V.phone.number)}</a></dd></dl>
+      <dl class="kv"><dt>${esc(V.phone.label) || '电话'}</dt><dd>${V.phone.number ? `<a href="tel:${esc(V.phone.number.replace(/[^\d+]/g, ''))}">${esc(V.phone.number)}</a>` : '<span class="muted">还没有填写</span>'}</dd></dl>
     </div>
     <div class="card">
       <div class="card-title"><h3>🛂 护照提醒</h3></div>
-      <p class="tiny">许多国家（包括斯里兰卡）要求护照在入境时有效期 ≥ 6 个月。</p>
+      <p class="tiny">许多国家要求护照在入境时剩余有效期不少于 6 个月。</p>
       <ul class="list">${V.passports.map((p) => {
         const d = daysUntil(p.expire);
         const tripLeft = daysUntil(tripStart);

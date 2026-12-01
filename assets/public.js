@@ -17,25 +17,21 @@ setInterval(() => {
   document.querySelectorAll('[data-countdown]').forEach((el) => { el.innerHTML = countdownHtml(el.getAttribute('data-countdown')); });
 }, 1000);
 
-/* ================= 旅行（多份计划、行李和本地附件） ================= */
+/* ================= 旅行（多份计划、行李和服务器上的附件） ================= */
 let tripCreating = false;
 let tripFlipClass = '';
 function ensureTrips() {
-  if (!state.public.trips || !state.public.trips.length) {
-    state.public.trips = [normalizeTrip(state.public.trip || {}, 'trip-srilanka')];
-    delete state.public.trip;
-    state.public.tripIndex = 0;
-  }
+  if (!Array.isArray(state.public.trips)) state.public.trips = [];
   const i = parseInt(state.public.tripIndex, 10);
-  state.public.tripIndex = i >= 0 && i < state.public.trips.length ? i : 0;
+  state.public.tripIndex = state.public.trips.length && i >= 0 && i < state.public.trips.length ? i : 0;
   return state.public.trips;
 }
 function currentTrip() {
   const list = ensureTrips();
-  return list[state.public.tripIndex];
+  return list.length ? list[state.public.tripIndex] : null;
 }
 function nextTripStart() {
-  const list = ensureTrips().slice().filter((t) => t.start);
+  const list = (state.public.trips || []).slice().filter((t) => t && t.start);
   list.sort((a, b) => String(a.start).localeCompare(String(b.start)));
   const today = todayStr();
   const upcoming = list.find((t) => String(t.start).slice(0, 10) >= today);
@@ -60,6 +56,12 @@ function tripLines(text) {
 }
 function viewTrip() {
   const list = ensureTrips();
+  if (!list.length) {
+    return `<div class="card center">
+      <div class="empty"><span class="e-icon">✈️</span>还没有旅行计划</div>
+      <button class="btn primary" onclick="tripCreate()">添加旅行</button>
+    </div>`;
+  }
   const i = state.public.tripIndex;
   const t = list[i];
   const left = daysUntil(t.start);
@@ -126,8 +128,10 @@ function tripCreate() {
   openModal(`${modalHead('＋ 添加旅行')}${tripForm(null)}`);
 }
 function tripEdit() {
+  const t = currentTrip();
+  if (!t) { tripCreate(); return; }
   tripCreating = false;
-  openModal(`${modalHead('✏️ 修改旅行信息')}${tripForm(currentTrip())}`);
+  openModal(`${modalHead('✏️ 修改旅行信息')}${tripForm(t)}`);
 }
 function tripSave() {
   const start = val('tp-start');
@@ -157,8 +161,8 @@ function fileKind(type, name) {
 function tripFilesHtml(t) {
   const files = t.files || [];
   return `<div class="card mt">
-    <div class="card-title"><h3>📎 旅行文件</h3><span class="tiny">只存在这台浏览器里</span></div>
-    <p class="tiny">预订信息、攻略、门票都可以放在这里。单个文件不超过 8 MB，不会上传到服务器。</p>
+    <div class="card-title"><h3>📎 旅行文件</h3><span class="tiny">存在家里的服务器上</span></div>
+    <p class="tiny">预订信息、攻略、门票都可以放在这里。单个文件不超过 8 MB，要登录才能打开。导出的备份不含这些文件。</p>
     <label class="btn primary"><input type="file" class="sr-only" onchange="tripFileAdd(this)">＋ 添加文件</label>
     ${files.length ? `<ul class="list mt">${files.map((f) => `<li>
       <span class="chip">${esc(fileKind(f.type, f.name))}</span>
@@ -178,58 +182,52 @@ async function tripFileAdd(input) {
     return;
   }
   const t = currentTrip();
-  if (!t.id) t.id = 'trip-srilanka';
+  if (!t) { toast('先添加一趟旅行'); return; }
+  if (!t.id) t.id = uid('trip');
   if (!Array.isArray(t.files)) t.files = [];
-  const rec = { id: uid('tf'), tripId: t.id, name: file.name || '未命名文件', type: file.type || 'application/octet-stream', size: file.size, addedAt: Date.now(), blob: file };
   try {
-    await idbPut(rec);
+    await flushSave();
+    const fd = new FormData();
+    fd.set('tripId', t.id);
+    fd.set('file', file, file.name || 'file');
+    const data = await api('api/upload.php', { method: 'POST', body: fd });
+    const meta = data.file;
+    if (!meta || !meta.id) throw new Error('上传失败');
+    t.files.push({ id: meta.id, name: meta.name, type: meta.type, size: meta.size, addedAt: meta.addedAt });
+    if (!save()) {
+      t.files.pop();
+      api('api/file.php?id=' + encodeURIComponent(meta.id), { method: 'DELETE' }).catch(() => {});
+      return;
+    }
+    toast('已上传到家庭服务器', 'ok');
+    render();
   } catch (e) {
-    toast('文件没能存进这台浏览器，请换个小一点的再试。', 'err');
-    return;
-  }
-  t.files.push({ id: rec.id, name: rec.name, type: rec.type, size: rec.size, addedAt: rec.addedAt });
-  if (!save()) {
-    t.files.pop();
-    idbDel(rec.id).catch(() => {});
-    return;
-  }
-  toast('已保存在这台浏览器里', 'ok');
-  render();
-}
-async function tripBlob(id) {
-  try {
-    const rec = await idbGet(id);
-    if (!rec || !rec.blob) return null;
-    return rec;
-  } catch (e) {
-    return null;
+    toast(e.message || '上传失败', 'err');
   }
 }
-async function tripFileOpen(id) {
-  const rec = await tripBlob(id);
-  if (!rec) { toast('找不到这个文件。它只留在保存它的那台浏览器里。', 'err'); return; }
-  const url = URL.createObjectURL(rec.blob);
-  const win = window.open(url, '_blank', 'noopener');
+function tripFileOpen(id) {
+  const win = window.open('api/file.php?id=' + encodeURIComponent(id), '_blank', 'noopener');
   if (!win) tripFileDownload(id);
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
-async function tripFileDownload(id) {
-  const rec = await tripBlob(id);
-  if (!rec) { toast('找不到这个文件。它只留在保存它的那台浏览器里。', 'err'); return; }
-  const url = URL.createObjectURL(rec.blob);
+function tripFileDownload(id) {
   const a = document.createElement('a');
-  a.href = url;
-  a.download = rec.name || 'file';
+  a.href = 'api/file.php?id=' + encodeURIComponent(id) + '&download=1';
+  a.rel = 'noopener';
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 async function tripFileDelete(id) {
-  if (!confirm('从这台浏览器里删除这个文件？')) return;
+  if (!confirm('从家庭服务器上删除这个文件？')) return;
   const t = currentTrip();
+  if (!t) return;
+  try {
+    await api('api/file.php?id=' + encodeURIComponent(id), { method: 'DELETE' });
+  } catch (e) {
+    toast(e.message || '删除失败', 'err');
+    return;
+  }
   t.files = (t.files || []).filter((f) => f.id !== id);
-  try { await idbDel(id); } catch (e) { /* 清单仍会去掉 */ }
   save();
   render();
 }
@@ -298,7 +296,7 @@ function viewTodos() {
   <div class="card mt">
     <div class="card-title"><h3>✅ 家庭待办 <span class="tiny">${active.length - doneActive} 件未完成</span></h3>
       <button class="btn sm" onclick="todoArchiveDone()" ${doneActive ? '' : 'disabled'}>📦 归档已完成 (${doneActive})</button></div>
-    ${active.length ? `<ul class="list">${active.map(todoRow).join('')}</ul>` : `<div class="empty"><span class="e-icon">🎉</span>全部搞定！</div>`}
+    ${active.length ? `<ul class="list">${active.map(todoRow).join('')}</ul>` : (archived.length ? '<div class="empty"><span class="e-icon">🎉</span>全部搞定！</div>' : '<div class="empty"><span class="e-icon">✅</span>还没有待办</div>')}
   </div>
   <div class="center mt"><button class="btn ghost" onclick="toggleArchivedTodos()">${state.ui.showArchivedTodos ? '▲ 收起已归档' : `▼ 显示已归档 (${archived.length})`}</button></div>
   ${state.ui.showArchivedTodos ? `<div class="card mt"><div class="card-title"><h3>📦 已归档</h3></div>${archived.length ? `<ul class="list">${archived.map(todoRow).join('')}</ul>` : '<div class="empty">没有归档的待办</div>'}</div>` : ''}`;
@@ -357,6 +355,9 @@ const wheel = { rot: 0, spinning: false, result: '' };
 function wheelSvg(opts) {
   const n = opts.length;
   const r = 150;
+  if (n < 2) {
+    return `<svg id="wheel-svg" viewBox="-152 -152 304 304"><circle r="148" fill="#fff7ec" stroke="#f0dfcb" stroke-width="4"/><text text-anchor="middle" dominant-baseline="middle" font-size="16" fill="#8b6a50">先加上至少 2 个选项</text></svg>`;
+  }
   const seg = 360 / n;
   const pt = (deg) => [r * Math.cos((deg * Math.PI) / 180), r * Math.sin((deg * Math.PI) / 180)];
   return `<svg id="wheel-svg" viewBox="-152 -152 304 304" style="transform:rotate(${wheel.rot}deg)">
@@ -416,7 +417,6 @@ function wheelAdd() {
 function wheelDel(i) {
   if (wheel.spinning) return;
   const opts = state.public.wheelOptions;
-  if (opts.length <= 2) { toast('至少保留 2 个选项'); return; }
   opts.splice(i, 1);
   save(); render();
 }

@@ -142,91 +142,132 @@ function openSettings() {
   const u = me();
   avatarDraft.emoji = u.avatar;
   avatarDraft.photo = u.photo || '';
+  let legacy = false;
+  try { legacy = !!localStorage.getItem(LEGACY_STORAGE_KEY); } catch (_) { legacy = false; }
   openModal(`${modalHead('⚙️ 设置')}
   <div class="stack">
     <p class="small row">当前登录：${avatarHtml(u, 'xs')} <b>${esc(u.name)}</b></p>
-    <p class="tiny">登录卡片上的名字、介绍和头像，改完之后登录页会一起变。头像照片和 PIN 都只存在这台浏览器里。</p>
+    <p class="tiny">名字、介绍和头像会保存到家里的服务器，其他设备登录后也能看到。</p>
     <div id="av-box" class="stack">${avatarPickerHtml(u)}</div>
     <label class="field">显示名称<input id="set-name" class="input" maxlength="12" value="${esc(u.name)}"></label>
     <label class="field">登录页介绍<input id="set-tagline" class="input" maxlength="40" value="${esc(u.tagline)}"></label>
     <label class="field">昵称（可选）<input id="set-nick" class="input" maxlength="12" value="${esc(u.nick || '')}"></label>
     <button class="btn primary block" onclick="saveProfileCard()">保存登录卡片</button>
     <h4>修改 PIN</h4>
-    <p class="tiny">先填现在的 PIN，再设一个新的 6 位数字。不会显示出来，也不会发到任何服务器。</p>
+    <p class="tiny">先填现在的 PIN，再设一个新的 6 位数字。新 PIN 只会以加密形式存在服务器上。</p>
     <input id="set-pin-old" class="input" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="当前 PIN">
     <input id="set-pin-new" class="input mt" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="新的 6 位 PIN">
     <input id="set-pin-2" class="input mt" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="再输入一次新 PIN">
     <button class="btn block mt" onclick="saveProfilePin()">更新 PIN</button>
-    <p class="tiny">其他数据也在这台设备上（localStorage 键名 <code>${STORAGE_KEY}</code>）。旅行附件在浏览器的 IndexedDB 里，换设备或清理数据会丢失，备份 JSON 不含这些文件。</p>
+    <p class="tiny">备份保存在服务器上的家庭数据。旅行附件的文件本体不放进 JSON，它们留在服务器上。请不要把备份文件发给别人。</p>
     <button class="btn block" onclick="exportData()">⬇️ 导出备份（JSON）</button>
     <label class="btn block">⬆️ 导入备份<input type="file" accept="application/json,.json" class="sr-only" onchange="importData(this)"></label>
-    <button class="btn red block" onclick="resetDemoData()">↺ 重置演示数据</button>
+    ${legacy ? '<button class="btn block" onclick="uploadLegacyBrowserData()">把这台浏览器里以前的数据上传到服务器</button>' : ''}
     <button class="btn block" onclick="closeModal();logout()">🚪 退出登录</button>
   </div>`);
 }
-function saveProfileCard() {
-  const p = state.profiles && state.profiles[session.userId];
-  if (!p) return;
+async function saveProfileCard() {
   const name = val('set-name');
   if (!name) { toast('名字不能空着'); return; }
-  p.name = name.slice(0, 12);
-  p.tagline = val('set-tagline').slice(0, 40);
-  const prev = { avatar: p.avatar, photo: p.photo };
-  p.avatar = avatarDraft.emoji || p.avatar;
-  if (avatarDraft.photo) p.photo = avatarDraft.photo;
-  else delete p.photo;
-  p.nick = val('set-nick').slice(0, 12);
-  if (!save()) {
-    p.avatar = prev.avatar;
-    if (prev.photo) p.photo = prev.photo; else delete p.photo;
-    return;
+  const fd = new FormData();
+  fd.set('name', name.slice(0, 12));
+  fd.set('tagline', val('set-tagline').slice(0, 40));
+  fd.set('nick', val('set-nick').slice(0, 12));
+  fd.set('avatar', avatarDraft.emoji || me().avatar);
+  try {
+    if (avatarDraft.photo && avatarDraft.photo.startsWith('data:')) {
+      fd.set('photo', dataUrlToBlob(avatarDraft.photo), 'avatar.jpg');
+    } else if (!avatarDraft.photo) {
+      fd.set('removePhoto', '1');
+    }
+    const data = await api('api/profile.php', { method: 'POST', body: fd });
+    const map = indexProfiles(data.profiles);
+    publicProfiles = map;
+    if (state.profiles && map[session.userId]) state.profiles[session.userId] = profileRecord(map[session.userId]);
+    USER_ORDER.forEach((id) => { if (map[id] && state.profiles) state.profiles[id] = profileRecord(map[id]); });
+    closeModal();
+    render();
+    toast('登录卡片已更新', 'ok');
+  } catch (e) {
+    toast(e.message || '保存失败', 'err');
   }
-  closeModal();
-  render();
-  toast('登录卡片已更新', 'ok');
 }
-function saveProfilePin() {
-  const p = state.profiles && state.profiles[session.userId];
-  if (!p) return;
+async function saveProfilePin() {
   const cur = val('set-pin-old');
   const next = val('set-pin-new');
   const again = val('set-pin-2');
-  if (cur !== p.pin) { toast('当前 PIN 不对'); return; }
+  if (!/^\d{6}$/.test(cur)) { toast('请输入当前 PIN'); return; }
   if (!/^\d{6}$/.test(next)) { toast('新 PIN 需要是 6 位数字'); return; }
   if (next !== again) { toast('两次输入的新 PIN 不一致'); return; }
-  p.pin = next;
-  save();
-  closeModal();
-  toast('PIN 已更新，下次用新的进入', 'ok');
+  try {
+    await api('api/pin.php', { method: 'POST', body: JSON.stringify({ current: cur, next }) });
+    closeModal();
+    toast('PIN 已更新，下次用新的进入', 'ok');
+  } catch (e) {
+    toast(e.message || '没有改成', 'err');
+  }
 }
-function exportData() {
-  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `family-hub-backup-${todayStr()}.json`;
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+async function exportData() {
+  try {
+    const res = await fetch('api/export.php', { credentials: 'same-origin' });
+    if (!res.ok) {
+      let msg = '导出失败';
+      try { msg = (await res.json()).error || msg; } catch (_) { /* 用默认提示 */ }
+      toast(msg, 'err');
+      return;
+    }
+    const blob = await res.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `family-hub-backup-${todayStr()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  } catch (e) {
+    toast('导出失败', 'err');
+  }
 }
 function importData(input) {
   const file = input.files && input.files[0];
   input.value = '';
   if (!file) return;
   const reader = new FileReader();
-  reader.onload = () => {
+  reader.onload = async () => {
     try {
       const data = JSON.parse(reader.result);
-      if (!isPlainObject(data) || !data.kids || !data.public) throw new Error('bad');
-      if (!confirm('导入会覆盖这台设备上的当前数据，确定吗？')) return;
+      const stateObj = data && data.kind === 'family-hub-backup' ? data.state : data;
+      if (!isPlainObject(data) || !isPlainObject(stateObj) || !stateObj.kids || !stateObj.public) throw new Error('bad');
+      if (!confirm('导入会覆盖服务器上的家庭数据，确定吗？')) return;
       stopAllTimers();
-      state = mergeDefaults(migrateState(data), DEFAULT_STATE);
-      save(); closeModal(); render();
+      await api('api/import.php', { method: 'POST', body: JSON.stringify(data) });
+      await loadStateFromServer();
+      closeModal();
+      render();
       toast('导入成功', 'ok');
     } catch (e) {
-      toast('文件格式不对，导入失败', 'err');
+      toast(e.message || '文件格式不对，导入失败', 'err');
     }
   };
   reader.readAsText(file);
+}
+async function uploadLegacyBrowserData() {
+  let raw = null;
+  try { raw = localStorage.getItem(LEGACY_STORAGE_KEY); } catch (_) { raw = null; }
+  if (!raw) { toast('这台浏览器里没有以前的数据'); return; }
+  if (!confirm('把这台浏览器里以前保存的数据上传，并覆盖服务器上现在的家庭数据？\n以前存在浏览器里的旅行附件不会一起上传。上传成功后，浏览器里的旧副本会被删掉。')) return;
+  try {
+    const data = JSON.parse(raw);
+    if (!isPlainObject(data) || !data.kids || !data.public) throw new Error('bad');
+    stopAllTimers();
+    await api('api/import.php', { method: 'POST', body: JSON.stringify(data) });
+    try { localStorage.removeItem(LEGACY_STORAGE_KEY); } catch (_) { /* 删不掉也不再使用它 */ }
+    await loadStateFromServer();
+    closeModal();
+    render();
+    toast('已上传到服务器', 'ok');
+  } catch (e) {
+    toast(e.message || '上传失败', 'err');
+  }
 }
 
 function tabParts(t) {
@@ -289,7 +330,7 @@ function renderKidShell(u, tab, active) {
         <button class="icon-btn ph-only-narrow" aria-label="设置" onclick="openSettings()">⚙️</button>
       </header>
       <section id="view">${tab.render()}</section>
-      <p class="footer-note">数据只保存在本机浏览器 · 演示版本，请勿存放真实隐私信息</p>
+      <p class="footer-note">数据保存在家庭服务器上 · 请保管好 PIN</p>
     </main>
   </div>`;
 }
@@ -315,7 +356,7 @@ function renderParentShell(u, tabs, tab, active) {
     <main class="p-main">
       <h1 class="p-title">${esc(p.text)}</h1>
       <section id="view">${tab.render()}</section>
-      <p class="footer-note">数据只保存在本机浏览器 · 演示版本，请勿存放真实隐私信息</p>
+      <p class="footer-note">数据保存在家庭服务器上 · 请保管好 PIN</p>
     </main>
     <nav class="tabbar" aria-label="分区">
       ${tabs.map((t) => navItem(t, active, t.key === 'kids' && pending ? pending : 0)).join('')}
@@ -365,6 +406,12 @@ function afterRender() {
   }
 }
 
+function renderBooting() {
+  return `<div class="login"><div style="font-size:54px">🏡</div><p class="muted">正在连接家庭服务器…</p></div>`;
+}
+function renderBootError() {
+  return `<div class="login"><div style="font-size:54px">🏡</div><h1>暂时打不开</h1><p class="sub">${esc(bootError || '连不上服务器')}</p><button class="btn primary" onclick="boot()">再试一次</button></div>`;
+}
 function render() {
   const root = document.getElementById('app');
   if (!root) return;
@@ -373,10 +420,10 @@ function render() {
   if (typeof destroyFootprintMap === 'function') destroyFootprintMap();
   applyTheme();
   try {
-    root.innerHTML = session.userId ? renderShell() : renderLogin();
+    root.innerHTML = booting ? renderBooting() : (bootError && !session.userId ? renderBootError() : (session.userId && stateReady ? renderShell() : renderLogin()));
   } catch (e) {
     console.error(e);
-    root.innerHTML = `<div class="wrap"><div class="card mt center"><h3>😵 页面出错了</h3><p class="small muted">${esc(e.message)}</p><button class="btn primary" onclick="resetDemoData()">重置演示数据</button> <button class="btn" onclick="logout()">返回登录</button></div></div>`;
+    root.innerHTML = `<div class="wrap"><div class="card mt center"><h3>😵 页面出错了</h3><p class="small muted">${esc(e.message)}</p><button class="btn primary" onclick="location.reload()">重新加载</button> <button class="btn" onclick="logout()">返回登录</button></div></div>`;
   }
   root.setAttribute('data-user', session.userId || '');
   if (prevUser === (session.userId || '')) window.scrollTo(0, y);
@@ -384,23 +431,51 @@ function render() {
   if (document.getElementById('fp-map') && typeof initFootprintMap === 'function') initFootprintMap();
 }
 
-function init() {
-  if (session.userId) {
-    const u = me();
-    view.tab.mine = u.defaultTab;
-  }
+let booting = true;
+let bootError = '';
+
+async function boot() {
+  booting = true;
+  bootError = '';
   render();
-  window.addEventListener('pagehide', () => { if (practiceTimer.running) practiceTick(); save(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { if (practiceTimer.running) practiceTick(); save(); } });
-  window.addEventListener('storage', (e) => {
-    if (e.key === STORAGE_KEY && e.newValue && !practiceTimer.running) {
-      try { state = mergeDefaults(JSON.parse(e.newValue), DEFAULT_STATE); render(); } catch (_) { /* ignore */ }
+  try {
+    const meData = await api('api/me.php');
+    publicProfiles = indexProfiles(meData.profiles);
+    if (meData.user && USERS[meData.user.id]) {
+      await loadStateFromServer();
+      session.userId = meData.user.id;
+      view.tab.mine = person(meData.user.id).defaultTab;
+    } else {
+      session.userId = null;
+      stateReady = false;
     }
+  } catch (e) {
+    session.userId = null;
+    stateReady = false;
+    bootError = e.status === 401 ? '' : (e.message || '连不上服务器');
+  }
+  booting = false;
+  render();
+}
+
+function init() {
+  boot();
+  window.addEventListener('pagehide', () => {
+    if (practiceTimer.running) practiceTick();
+    beaconState();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      if (practiceTimer.running) practiceTick();
+      flushSave();
+      return;
+    }
+    refreshIfNewer();
   });
   const updateOnline = () => {
     let flag = document.getElementById('offline-flag');
     if (navigator.onLine) { if (flag) flag.remove(); return; }
-    if (!flag) { flag = document.createElement('div'); flag.id = 'offline-flag'; flag.className = 'offline-flag'; flag.textContent = '离线模式：数据照常保存在本机'; document.body.appendChild(flag); }
+    if (!flag) { flag = document.createElement('div'); flag.id = 'offline-flag'; flag.className = 'offline-flag'; flag.textContent = '网络断开了，暂时不能读取或保存家庭数据'; document.body.appendChild(flag); }
   };
   window.addEventListener('online', updateOnline);
   window.addEventListener('offline', updateOnline);
@@ -408,6 +483,21 @@ function init() {
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('Service Worker 注册失败', e));
   }
+}
+
+async function refreshIfNewer() {
+  if (!session.userId || !stateReady || document.getElementById('modal')) return;
+  try {
+    await flushSave();
+    if (saveDirty) return;
+    const meta = await api('api/state.php?meta=1');
+    if (meta.revision === stateRevision || saveDirty) return;
+    const data = await api('api/state.php');
+    if (saveDirty) return;
+    applyServerState(data.state, data.profiles, data.revision);
+    stateReady = true;
+    render();
+  } catch (_) { /* 下次再同步 */ }
 }
 
 init();

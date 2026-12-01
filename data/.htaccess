@@ -1,0 +1,10 @@
+# Uploaded avatars and trip files are not public. Serve them only through api/file.php.
+Options -Indexes
+
+<IfModule mod_authz_core.c>
+  Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+  Order allow,deny
+  Deny from all
+</IfModule>

@@ -1,0 +1,11 @@
+# Server secrets and runtime data. Never commit these.
+api/config.php
+data/files/**
+!data/files/.gitkeep
+*.sqlite
+*.sqlite3
+*.db
+*.pem
+*.key
+.env
+.env.*

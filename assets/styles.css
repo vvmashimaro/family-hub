@@ -173,7 +173,6 @@ label.field > .input { margin-top: 4px; }
 .avatar { width: 72px; height: 72px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 40px; }
 .avatar.sm { width: 40px; height: 40px; font-size: 22px; }
 .avatar-btn .name { font-weight: 800; font-size: 18px; }
-.demo-pin { font-size: 12px; color: #9a5a22; background: #fff1dc; border-radius: 8px; padding: 1px 8px; }
 .pin-box { margin-top: 26px; width: 100%; max-width: 340px; text-align: center; }
 .pin-dots { display: flex; justify-content: center; gap: 12px; margin: 14px 0 18px; }
 .pin-dots i { width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid #d9b994; display: block; }
@@ -182,7 +181,7 @@ label.field > .input { margin-top: 4px; }
 .pin-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .pin-pad button { height: 64px; border-radius: 18px; border: 1px solid var(--line); background: #fff; font-size: 26px; font-weight: 700; box-shadow: 0 3px 0 #f0dfcb; }
 .pin-pad button:active { transform: translateY(2px); box-shadow: none; }
-.demo-banner { margin-top: 22px; max-width: 560px; font-size: 13px; color: #8b6a50; background: #fff1dc; border: 1px dashed #f0c48e; border-radius: 14px; padding: 10px 14px; text-align: center; }
+.login-note { margin-top: 22px; max-width: 560px; font-size: 13px; color: #8b6a50; background: #fff1dc; border: 1px dashed #f0c48e; border-radius: 14px; padding: 10px 14px; text-align: center; }
 @keyframes shake { 0%,100% { transform: translateX(0); } 20%,60% { transform: translateX(-10px); } 40%,80% { transform: translateX(10px); } }
 .shake { animation: shake .4s; }
 
