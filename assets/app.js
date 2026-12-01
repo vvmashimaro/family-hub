@@ -24,6 +24,7 @@ function mineTabs(u) {
   if (u.cheer) tabs.push({ key: 'cheer', label: '📣 啦啦操', render: viewCheer });
   tabs.push(
     { key: 'thinking', label: '🧠 思维', render: viewThinking },
+    { key: 'oral', label: '⏱️ 口算', render: viewOral },
     { key: 'language', label: '📖 语言', render: viewLanguage },
     { key: 'points', label: '⭐ 积分', render: viewPoints },
     { key: 'shop', label: '🛍️ 商店', render: viewShop },
@@ -147,38 +148,140 @@ function importData(input) {
   reader.readAsText(file);
 }
 
+function tabParts(t) {
+  const i = t.label.indexOf(' ');
+  return i > 0 ? { icon: t.label.slice(0, i), text: t.label.slice(i + 1) } : { icon: '•', text: t.label };
+}
+function greeting() {
+  const h = new Date().getHours();
+  if (h < 6) return '夜深了';
+  if (h < 11) return '早上好';
+  if (h < 13) return '中午好';
+  if (h < 18) return '下午好';
+  return '晚上好';
+}
+function todayLabel() {
+  const d = new Date();
+  return `${d.getMonth() + 1} 月 ${d.getDate()} 日 · 星期${'日一二三四五六'[d.getDay()]}`;
+}
+function navItem(t, active, badge) {
+  const p = tabParts(t);
+  return `<button class="nav-item ${t.key === active ? 'on' : ''}" onclick="go('${t.key}')" aria-current="${t.key === active ? 'page' : 'false'}">
+    <span class="ni-icon">${p.icon}</span><span class="ni-text">${esc(p.text)}</span>${badge ? `<span class="ni-badge">${badge}</span>` : ''}
+  </button>`;
+}
+
+function renderKidShell(u, tab, active) {
+  const k = kid();
+  const timerOn = practiceTimer.running && practiceTimer.kidId === u.id;
+  const lv = levelInfo(k.xp);
+  const p = tabParts(tab);
+  const mine = mineTabs(u);
+  return `
+  <div class="kid-shell">
+    <aside class="side" aria-label="导航">
+      <div class="side-me">
+        <span class="avatar xl bob" style="background:${u.color}">${u.avatar}</span>
+        <div class="side-name">${esc(u.name)}${u.nick ? `<small>${esc(u.nick)}</small>` : ''}</div>
+        <div class="side-level"><span>Lv.${lv.level} ${esc(lv.title)}</span><div class="progress"><i style="width:${lv.into}%"></i></div></div>
+      </div>
+      <nav class="side-nav no-scrollbar">
+        <div class="side-label">🙋 我的空间</div>
+        ${mine.map((t) => navItem(t, active)).join('')}
+        <div class="side-label">🏡 家庭公共</div>
+        ${PUBLIC_TABS.map((t) => navItem(t, active)).join('')}
+      </nav>
+      <div class="side-foot">
+        <button class="nav-item small" onclick="openSettings()"><span class="ni-icon">⚙️</span><span class="ni-text">设置</span></button>
+        <button class="nav-item small" onclick="logout()"><span class="ni-icon">👋</span><span class="ni-text">退出</span></button>
+      </div>
+    </aside>
+    <main class="kid-main">
+      <header class="page-head">
+        <span class="ph-icon">${p.icon}</span>
+        <div class="grow">
+          <div class="ph-hi">${greeting()}，${esc(u.name)} · ${todayLabel()}</div>
+          <h1>${esc(p.text)}</h1>
+        </div>
+        ${timerOn ? `<button class="chip green ph-timer" onclick="go('practice')">⏱ <b id="tb-timer" class="mono">${formatTime(k.practice.todaySec)}</b></button>` : ''}
+        <span class="points-badge big">⭐ <span id="tb-points">${k.points}</span></span>
+        <button class="icon-btn ph-only-narrow" aria-label="设置" onclick="openSettings()">⚙️</button>
+      </header>
+      <section id="view">${tab.render()}</section>
+      <p class="footer-note">数据只保存在本机浏览器 · 演示版本，请勿存放真实隐私信息</p>
+    </main>
+  </div>`;
+}
+
+function renderParentShell(u, tabs, tab, active) {
+  const pending = state.vouchers.filter((v) => v.status === 'pending').length;
+  const p = tabParts(tab);
+  return `
+  <div class="parent-shell">
+    <header class="p-top">
+      <div class="p-row">
+        <span class="avatar sm" style="background:${u.color}">${u.avatar}</span>
+        <div class="grow p-hi">${greeting()}，${esc(u.name)}<small>${todayLabel()}</small></div>
+        ${pending ? `<button class="chip red" style="border:none" onclick="go('kids')">🎟️ ${pending} 待审批</button>` : ''}
+        <button class="icon-btn" aria-label="设置" onclick="openSettings()">⚙️</button>
+      </div>
+      <div class="segmented" role="tablist">
+        <span class="seg-thumb ${view.space === 'public' ? 'right' : ''}"></span>
+        <button role="tab" class="${view.space === 'mine' ? 'on' : ''}" onclick="setSpace('mine')">我的</button>
+        <button role="tab" class="${view.space === 'public' ? 'on' : ''}" onclick="setSpace('public')">家庭</button>
+      </div>
+    </header>
+    <main class="p-main">
+      <h1 class="p-title">${esc(p.text)}</h1>
+      <section id="view">${tab.render()}</section>
+      <p class="footer-note">数据只保存在本机浏览器 · 演示版本，请勿存放真实隐私信息</p>
+    </main>
+    <nav class="tabbar" aria-label="分区">
+      ${tabs.map((t) => navItem(t, active, t.key === 'kids' && pending ? pending : 0)).join('')}
+    </nav>
+  </div>`;
+}
+
 function renderShell() {
   const u = me();
   const tabs = currentTabs();
   let active = view.tab[view.space];
   if (!tabs.some((t) => t.key === active)) active = view.tab[view.space] = tabs[0].key;
   const tab = tabs.find((t) => t.key === active);
-  const k = u.role === 'kid' ? kid() : null;
-  const pending = u.role === 'parent' ? state.vouchers.filter((v) => v.status === 'pending').length : 0;
-  const timerOn = practiceTimer.running && practiceTimer.kidId === u.id;
-  return `
-  <header class="topbar">
-    <div class="wrap">
-      <span class="avatar sm" style="background:${u.color}">${u.avatar}</span>
-      <div class="brand grow">${esc(u.name)}${u.nick ? ` · ${esc(u.nick)}` : ''}<small>家庭数字小屋 · Family Hub Pro</small></div>
-      ${timerOn ? `<button class="chip green" style="border:none" onclick="go('practice')">⏱ <b id="tb-timer" class="mono">${formatTime(k.practice.todaySec)}</b></button>` : ''}
-      ${k ? `<span class="points-badge">⭐ <span id="tb-points">${k.points}</span></span>` : ''}
-      ${pending ? `<button class="chip red" style="border:none" onclick="go('kids')">🎟️ ${pending}</button>` : ''}
-      <button class="icon-btn" aria-label="设置" onclick="openSettings()">⚙️</button>
-      <button class="btn sm" onclick="logout()">退出</button>
-    </div>
-  </header>
-  <main class="wrap">
-    <div class="space-switch" role="tablist">
-      <button role="tab" class="${view.space === 'mine' ? 'on' : ''}" onclick="setSpace('mine')">🙋 我的空间</button>
-      <button role="tab" class="${view.space === 'public' ? 'on' : ''}" onclick="setSpace('public')">🏡 家庭公共</button>
-    </div>
-    <nav class="pill-tabs no-scrollbar" aria-label="分区">
-      ${tabs.map((t) => `<button class="${t.key === active ? 'on' : ''}" onclick="go('${t.key}')">${t.label}${t.key === 'kids' && pending ? ` <span class="chip red" style="padding:0 6px">${pending}</span>` : ''}</button>`).join('')}
-    </nav>
-    <section id="view">${tab.render()}</section>
-    <p class="footer-note">数据只保存在本机浏览器 · 演示版本，请勿存放真实隐私信息</p>
-  </main>`;
+  return u.role === 'kid' ? renderKidShell(u, tab, active) : renderParentShell(u, tabs, tab, active);
+}
+
+let lastViewKey = '';
+let lastSpace = '';
+const lastPoints = {};
+function applyTheme() {
+  const u = session.userId ? me() : null;
+  const cls = u ? ['role-' + u.role, 'u-' + u.id] : ['role-none'];
+  document.body.className = cls.join(' ');
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', !u ? '#fff4e6' : u.role === 'parent' ? '#f4f5fb' : u.id === 'older' ? '#fff0f6' : '#ecfbf4');
+}
+function afterRender() {
+  const u = session.userId ? me() : null;
+  const key = u ? `${u.id}|${view.space}|${view.tab[view.space]}` : 'login';
+  const v = document.getElementById('view');
+  if (key !== lastViewKey) {
+    if (v) v.classList.add('enter');
+    const h = document.querySelector('.page-head, .p-title');
+    if (h) h.classList.add('enter');
+    const lg = document.querySelector('.login');
+    if (lg) lg.classList.add('intro');
+  }
+  const thumb = document.querySelector('.seg-thumb');
+  if (thumb && lastSpace && lastSpace !== view.space && lastViewKey.split('|')[0] === (u && u.id)) thumb.classList.add('moved');
+  lastSpace = view.space;
+  lastViewKey = key;
+  if (u && u.role === 'kid') {
+    const pts = kid().points;
+    const prev = lastPoints[u.id];
+    if (prev != null && pts > prev) bumpPoints(pts - prev);
+    lastPoints[u.id] = pts;
+  }
 }
 
 function render() {
@@ -187,6 +290,7 @@ function render() {
   const y = window.scrollY;
   const prevUser = root.getAttribute('data-user');
   if (typeof destroyFootprintMap === 'function') destroyFootprintMap();
+  applyTheme();
   try {
     root.innerHTML = session.userId ? renderShell() : renderLogin();
   } catch (e) {
@@ -195,6 +299,7 @@ function render() {
   }
   root.setAttribute('data-user', session.userId || '');
   if (prevUser === (session.userId || '')) window.scrollTo(0, y);
+  afterRender();
   if (document.getElementById('fp-map') && typeof initFootprintMap === 'function') initFootprintMap();
 }
 

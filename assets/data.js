@@ -26,6 +26,10 @@ const MATH_LEVELS = [
   { key: 'add100_yes', name: '100 以内进退位', desc: '如 47+38、72−29', max: 100, carry: 'yes' },
 ];
 const MATH_QUESTION_COUNT = 10;
+const ORAL_COUNT_PRESETS = [10, 20, 30, 50, 100];
+const ORAL_COUNT_MIN = 5;
+const ORAL_COUNT_MAX = 200;
+const ORAL_DAILY_AWARDS = 3;
 const THINK_QUESTION_COUNT = 5;
 const THINK_PASS_MAX_WRONG = 1;
 const VOCAB_NEW_PER_DAY = 3;
@@ -126,9 +130,11 @@ function kidDefaults(id) {
         }
       : null,
     mathRecords: demoMathRecords(),
+    oralAwards: { date: '', count: 0 },
     thinking: {
-      cleared: { g3: 0, g4: 0, g5: 0, g6: 0 },
-      wordGrade: 3,
+      cleared: { g1: 0, g2: 0, g3: 0, g4: 0, g5: 0, g6: 0 },
+      wordGrade: isOlder ? 3 : 1,
+      gradeRange: 6,
       words: { date: '', assigned: [], answered: {}, seen: [] },
     },
     vocab: {

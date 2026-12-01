@@ -119,6 +119,17 @@ function migrateState(s) {
   if (isPlainObject(s.kids)) {
     Object.keys(s.kids).forEach((id) => {
       const k = s.kids[id];
+      if (isPlainObject(k) && isPlainObject(k.thinking) && k.thinking.gradeRange !== 6) {
+        const t = k.thinking;
+        const own = USERS[id] && USERS[id].grade;
+        const g3 = isPlainObject(t.cleared) ? t.cleared.g3 || 0 : 0;
+        // 旧版只能从三年级起步。孩子本人不到三年级、也没闯过三年级的，改回自己的年级。
+        if (own && own < 3 && Number(t.wordGrade) === 3 && !g3) {
+          t.wordGrade = own;
+          if (isPlainObject(t.words)) t.words.date = '';
+        }
+        t.gradeRange = 6;
+      }
       if (!isPlainObject(k) || !isPlainObject(k.cheer)) return;
       const c = k.cheer;
       if (!Array.isArray(c.events)) {
@@ -390,9 +401,77 @@ function beep(freq = 880, dur = 0.08, type = 'sine', vol = 0.25, when = 0) {
   osc.stop(t + dur + 0.02);
 }
 function playClick(accent) { beep(accent ? 1568 : 1046, 0.05, 'square', accent ? 0.22 : 0.14); }
-function playSuccess() { [523, 659, 784, 1046].forEach((f, i) => beep(f, 0.18, 'triangle', 0.22, i * 0.11)); }
+function playSuccess() {
+  [523, 659, 784, 1046].forEach((f, i) => beep(f, 0.18, 'triangle', 0.22, i * 0.11));
+  celebrate();
+}
 function playError() { beep(220, 0.18, 'sawtooth', 0.12); }
 function playTap() { beep(660, 0.04, 'sine', 0.12); }
+
+/* ================= 动效 ================= */
+function reducedMotion() {
+  return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+const CONFETTI_COLORS = ['#ff6b8b', '#ffc93c', '#5ad19a', '#5aa9ff', '#b07cff', '#ff9248'];
+/** 彩带：孩子账号满屏撒，家长账号只在中间轻轻一下。 */
+function celebrate() {
+  if (reducedMotion() || !document.body) return;
+  const kidMode = document.body.classList.contains('role-kid') || document.body.classList.contains('role-none');
+  const n = kidMode ? 70 : 24;
+  const layer = document.createElement('div');
+  layer.className = 'confetti';
+  layer.setAttribute('aria-hidden', 'true');
+  for (let i = 0; i < n; i++) {
+    const p = document.createElement('i');
+    const x = (Math.random() - 0.5) * (kidMode ? 120 : 60);
+    const delay = Math.random() * 0.25;
+    p.style.left = (kidMode ? 10 + Math.random() * 80 : 35 + Math.random() * 30) + 'vw';
+    p.style.background = CONFETTI_COLORS[i % CONFETTI_COLORS.length];
+    p.style.setProperty('--dx', x + 'vw');
+    p.style.setProperty('--rot', (Math.random() * 900 - 450) + 'deg');
+    p.style.animationDelay = delay + 's';
+    p.style.animationDuration = (1.4 + Math.random() * 1.1) + 's';
+    if (i % 3 === 0) p.style.borderRadius = '50%';
+    layer.appendChild(p);
+  }
+  document.body.appendChild(layer);
+  setTimeout(() => layer.remove(), 3000);
+}
+function bumpPoints(delta) {
+  const badge = document.querySelector('.points-badge');
+  if (!badge || reducedMotion()) return;
+  badge.classList.remove('bump');
+  void badge.offsetWidth;
+  badge.classList.add('bump');
+  const r = badge.getBoundingClientRect();
+  const fly = document.createElement('div');
+  fly.className = 'points-fly';
+  fly.textContent = `+${delta}`;
+  fly.style.left = r.left + r.width / 2 + 'px';
+  fly.style.top = r.top + r.height + 'px';
+  document.body.appendChild(fly);
+  setTimeout(() => fly.remove(), 1300);
+}
+const RIPPLE_SEL = '.btn, .kid-btn, .nav-item, .diff-btn, .avatar-btn, .pin-pad button, .icon-btn, .pill-tabs button, .segmented button';
+document.addEventListener('pointerdown', (e) => {
+  const el = e.target.closest && e.target.closest(RIPPLE_SEL);
+  if (!el || el.disabled) return;
+  if (document.body.classList.contains('role-parent') && navigator.vibrate) {
+    try { navigator.vibrate(6); } catch (_) { /* 有的浏览器不允许 */ }
+  }
+  if (reducedMotion()) return;
+  const r = el.getBoundingClientRect();
+  const size = Math.max(r.width, r.height) * 1.6;
+  const dot = document.createElement('span');
+  dot.className = 'ripple';
+  dot.style.width = dot.style.height = size + 'px';
+  dot.style.left = (e.clientX - r.left - size / 2) + 'px';
+  dot.style.top = (e.clientY - r.top - size / 2) + 'px';
+  if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+  el.style.overflow = 'hidden';
+  el.appendChild(dot);
+  setTimeout(() => dot.remove(), 600);
+}, { passive: true });
 
 /* ================= Toast / Lightbox / Modal ================= */
 function toast(msg, type = '') {
@@ -429,7 +508,14 @@ function openModal(html) {
   const first = back.querySelector('input, textarea, select');
   if (first && window.matchMedia('(min-width: 760px)').matches) first.focus();
 }
-function closeModal() { const el = document.getElementById('modal'); if (el) el.remove(); }
+function closeModal() {
+  const el = document.getElementById('modal');
+  if (!el) return;
+  el.removeAttribute('id');
+  if (reducedMotion()) { el.remove(); return; }
+  el.classList.add('closing');
+  setTimeout(() => el.remove(), 200);
+}
 function modalHead(title) {
   return `<div class="row between mb"><h3>${title}</h3><button class="icon-btn" aria-label="关闭" onclick="closeModal()">✕</button></div>`;
 }
@@ -499,14 +585,15 @@ function renderLogin() {
   const locked = lock.until > Date.now();
   return `
   <div class="login">
-    <div style="font-size:54px">🏡</div>
-    <h1>家庭数字小屋 · Family Hub Pro</h1>
-    <p class="sub">选一个头像，输入 6 位 PIN 进入你的空间</p>
+    <div class="login-sky" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="login-logo" aria-hidden="true">🏡</div>
+    <h1>家庭数字小屋</h1>
+    <p class="sub">Family Hub Pro · 选一个头像，输入 6 位 PIN</p>
     <div class="avatar-grid">
-      ${USER_ORDER.map((id) => {
+      ${USER_ORDER.map((id, i) => {
         const x = person(id);
         const hint = x.pin === INITIAL_PIN ? `初始 PIN ${INITIAL_PIN}` : '已设置个人 PIN';
-        return `<button class="avatar-btn ${login.selected === id ? 'on' : ''}" onclick="selectLoginUser('${id}')">
+        return `<button class="avatar-btn ${login.selected === id ? 'on' : ''} ${x.role}" style="--i:${i}" onclick="selectLoginUser('${id}')">
           <span class="avatar" style="background:${x.color}">${x.avatar}</span>
           <span class="name">${esc(x.name)}</span>
           <span class="tiny">${esc(x.tagline)}</span>
@@ -517,7 +604,7 @@ function renderLogin() {
     ${u ? `
     <div class="pin-box">
       <div class="muted">${u.avatar} ${esc(u.name)}，请输入 PIN</div>
-      <div class="pin-dots" id="pin-dots">${[0, 1, 2, 3, 4, 5].map((i) => `<i class="${i < login.buffer.length ? 'on' : ''}"></i>`).join('')}</div>
+      <div class="pin-dots" id="pin-dots">${pinDotsHtml()}</div>
       ${locked ? `<p class="chip red" id="lock-msg">输错次数太多，请 ${Math.ceil((lock.until - Date.now()) / 1000)} 秒后再试</p>` : ''}
       <div class="pin-pad">
         ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button onclick="pinPress('${n}')" ${locked ? 'disabled' : ''}>${n}</button>`).join('')}
@@ -552,10 +639,14 @@ function pinPress(d) {
 }
 function pinBack() { login.buffer = login.buffer.slice(0, -1); renderPinDots(); }
 function pinClear() { login.buffer = ''; renderPinDots(); }
+function pinDotsHtml() {
+  const n = login.buffer.length;
+  return [0, 1, 2, 3, 4, 5].map((i) => `<i class="${i < n ? 'on' : ''}${i === n - 1 ? ' last' : ''}"></i>`).join('');
+}
 function renderPinDots() {
   const el = document.getElementById('pin-dots');
   if (!el) return;
-  el.innerHTML = [0, 1, 2, 3, 4, 5].map((i) => `<i class="${i < login.buffer.length ? 'on' : ''}"></i>`).join('');
+  el.innerHTML = pinDotsHtml();
 }
 function checkPin() {
   const u = person(login.selected);
@@ -591,10 +682,10 @@ function doLogin(id) {
   view.tab = { mine: person(id).defaultTab, public: 'todos' };
   state.ui.gameMode = null;
   save();
-  playSuccess();
-  toast(`欢迎回来，${person(id).name}！`, 'ok');
   render();
   window.scrollTo(0, 0);
+  playSuccess();
+  toast(`欢迎回来，${person(id).name}！`, 'ok');
 }
 function logout() {
   stopAllTimers();
