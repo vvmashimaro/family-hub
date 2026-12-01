@@ -451,15 +451,19 @@ function dtInputValue(s) {
 function person(id) {
   const base = USERS[id];
   if (!base) return null;
-  const p = (state && state.profiles && state.profiles[id]) || publicProfiles[id] || {};
-  const photo = p.photo || (p.photoId ? ('api/file.php?id=' + p.photoId) : '');
+  // 未登录时 state 仍是内置默认档案。登录页要读服务器返回的 publicProfiles，否则改过的头像和介绍不会出现。
+  const pub = publicProfiles[id];
+  const live = state && state.profiles && state.profiles[id];
+  const useLive = !!(session.userId && stateReady && live);
+  const p = useLive ? live : (pub || null);
+  const photo = p ? (p.photo || (p.photoId ? ('api/file.php?id=' + p.photoId) : '')) : '';
   return {
     ...base,
-    name: p.name || base.name,
-    tagline: p.tagline || base.tagline,
-    avatar: p.avatar || base.avatar,
+    name: p && p.name ? p.name : base.name,
+    tagline: p ? (p.tagline || '') : base.tagline,
+    avatar: p && p.avatar ? p.avatar : base.avatar,
     photo: session.userId ? safeImg(photo) : '',
-    nick: p.nick || '',
+    nick: p && p.nick ? p.nick : '',
   };
 }
 /** 头像：上传过照片就显示照片，否则显示表情。 */
@@ -714,9 +718,8 @@ function renderLogin() {
   return `
   <div class="login">
     <div class="login-sky" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-    <div class="login-logo" aria-hidden="true">🏡</div>
-    <h1>家庭数字小屋</h1>
-    <p class="sub">Family Hub Pro · 选一个头像，输入 6 位 PIN</p>
+    <img class="login-logo" src="assets/logo.svg" alt="seven11" width="1800" height="620">
+    <p class="sub">选一个头像，输入 6 位 PIN</p>
     <div class="avatar-grid">
       ${USER_ORDER.map((id, i) => {
         const x = person(id);

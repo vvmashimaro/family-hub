@@ -302,9 +302,11 @@ function renderKidShell(u, tab, active) {
   return `
   <div class="kid-shell">
     <aside class="side" aria-label="导航">
+      <img class="brand-mark side-brand" src="assets/logo.svg" alt="seven11" width="1800" height="620">
       <div class="side-me">
         ${avatarHtml(u, 'xl bob')}
         <div class="side-name">${esc(u.name)}${u.nick ? `<small>${esc(u.nick)}</small>` : ''}</div>
+        ${u.tagline ? `<div class="side-bio">${esc(u.tagline)}</div>` : ''}
         <div class="side-level"><span>Lv.${lv.level} ${esc(lv.title)}</span><div class="progress"><i style="width:${lv.into}%"></i></div></div>
       </div>
       <nav class="side-nav no-scrollbar">
@@ -319,10 +321,13 @@ function renderKidShell(u, tab, active) {
       </div>
     </aside>
     <main class="kid-main">
+      <img class="brand-mark page-brand" src="assets/logo.svg" alt="seven11" width="1800" height="620">
+      <div class="home-id">${avatarHtml(u, 'sm')}<div class="grow"><b>${esc(u.name)}</b>${u.tagline ? `<div class="tiny">${esc(u.tagline)}</div>` : ''}</div></div>
       <header class="page-head">
         <span class="ph-icon">${p.icon}</span>
         <div class="grow">
           <div class="ph-hi">${greeting()}，${esc(u.name)} · ${todayLabel()}</div>
+          ${u.tagline ? `<div class="ph-bio">${esc(u.tagline)}</div>` : ''}
           <h1>${esc(p.text)}</h1>
         </div>
         ${timerOn ? `<button class="chip green ph-timer" onclick="go('practice')">⏱ <b id="tb-timer" class="mono">${formatTime(k.practice.todaySec)}</b></button>` : ''}
@@ -341,9 +346,10 @@ function renderParentShell(u, tabs, tab, active) {
   return `
   <div class="parent-shell">
     <header class="p-top">
+      <img class="brand-mark p-brand" src="assets/logo.svg" alt="seven11" width="1800" height="620">
       <div class="p-row">
         ${avatarHtml(u, 'sm')}
-        <div class="grow p-hi">${greeting()}，${esc(u.name)}<small>${todayLabel()}</small></div>
+        <div class="grow p-hi">${greeting()}，${esc(u.name)}<small>${todayLabel()}</small>${u.tagline ? `<small class="home-bio">${esc(u.tagline)}</small>` : ''}</div>
         ${pending ? `<button class="chip red" style="border:none" onclick="go('kids')">🎟️ ${pending} 待审批</button>` : ''}
         <button class="icon-btn" aria-label="设置" onclick="openSettings()">⚙️</button>
       </div>
@@ -407,10 +413,10 @@ function afterRender() {
 }
 
 function renderBooting() {
-  return `<div class="login"><div style="font-size:54px">🏡</div><p class="muted">正在连接家庭服务器…</p></div>`;
+  return `<div class="login"><img class="login-logo" src="assets/logo.svg" alt="seven11" width="1800" height="620"><p class="muted">正在连接家庭服务器…</p></div>`;
 }
 function renderBootError() {
-  return `<div class="login"><div style="font-size:54px">🏡</div><h1>暂时打不开</h1><p class="sub">${esc(bootError || '连不上服务器')}</p><button class="btn primary" onclick="boot()">再试一次</button></div>`;
+  return `<div class="login"><img class="login-logo" src="assets/logo.svg" alt="seven11" width="1800" height="620"><h1>暂时打不开</h1><p class="sub">${esc(bootError || '连不上服务器')}</p><button class="btn primary" onclick="boot()">再试一次</button></div>`;
 }
 function render() {
   const root = document.getElementById('app');

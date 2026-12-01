@@ -1,12 +1,17 @@
 // 只缓存静态文件。修改静态文件后请把 CACHE 版本号 +1。
 // 不要缓存 api/：家庭数据和文件必须每次向服务器要，也不能把未登录的响应留下来。
-const CACHE = 'family-hub-pro-v7';
+const CACHE = 'family-hub-pro-v8';
 const ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
+  './favicon.ico',
   './assets/styles.css',
+  './assets/logo.svg',
   './assets/icon.svg',
+  './assets/icon-192.png',
+  './assets/icon-512.png',
+  './assets/apple-touch-icon.png',
   './assets/leaflet/leaflet.css',
   './assets/leaflet/leaflet.js',
   './assets/leaflet/images/marker-icon.png',

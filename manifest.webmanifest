@@ -1,6 +1,6 @@
 {
-  "name": "家庭数字小屋 · Family Hub Pro",
-  "short_name": "Family Hub",
+  "name": "seven11",
+  "short_name": "seven11",
   "description": "孩子练琴、思维和语言，家庭待办与旅行，家长资讯与保险箱的家庭小站",
   "lang": "zh-CN",
   "start_url": "./",
@@ -9,6 +9,8 @@
   "background_color": "#fff7ec",
   "theme_color": "#fff7ec",
   "icons": [
-    { "src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+    { "src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
   ]
 }
