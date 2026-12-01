@@ -472,6 +472,11 @@ body.role-kid .tiny { font-size: 13.5px; }
 @keyframes bob { 0%, 100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-6px) rotate(2deg); } }
 .side-name { font-weight: 900; font-size: 22px; margin-top: 8px; }
 .side-name small { display: block; font-size: 13px; font-weight: 600; color: var(--ink2); }
+.side-bio { font-size: 12px; line-height: 1.35; color: var(--ink2); margin-top: 2px; font-weight: 600; }
+.ph-bio, .home-id { display: none; }
+.home-id { align-items: center; gap: 10px; margin: 0 0 10px; }
+.home-id b { display: block; line-height: 1.2; }
+.p-hi .home-bio { display: block; }
 .side-level { font-size: 13px; color: var(--ink2); font-weight: 700; margin-top: 6px; }
 .side-level .progress { height: 8px; margin-top: 4px; }
 .side-nav { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding: 2px; }
@@ -518,7 +523,8 @@ body.role-kid .tiny { font-size: 13.5px; }
 @media (max-width: 1060px) {
   .kid-shell { grid-template-columns: 112px minmax(0, 1fr); }
   .side { padding-left: 10px; padding-right: 10px; }
-  .side-name, .side-level, .side-label { display: none; }
+  .side-name, .side-bio, .side-level, .side-label { display: none; }
+  .ph-bio { display: block; font-size: 13px; color: var(--ink2); font-weight: 600; margin-top: 2px; }
   .avatar.xl { width: 66px; height: 66px; font-size: 38px; }
   .side-nav { gap: 6px; }
   .side-nav .side-label + .nav-item { margin-top: 0; }
@@ -538,6 +544,8 @@ body.role-kid .tiny { font-size: 13.5px; }
     padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); border-right: none; border-top: 1px solid var(--line);
   }
   .side-me, .side-foot { display: none; }
+  .ph-bio { display: none; }
+  .home-id { display: flex; }
   .side-nav { flex-direction: row; overflow-x: auto; overflow-y: hidden; }
   .side-label:not(:first-child) { width: 1px; height: auto; margin: 8px 4px; }
   .nav-item { min-width: 70px; min-height: 66px; }

@@ -451,15 +451,19 @@ function dtInputValue(s) {
 function person(id) {
   const base = USERS[id];
   if (!base) return null;
-  const p = (state && state.profiles && state.profiles[id]) || publicProfiles[id] || {};
-  const photo = p.photo || (p.photoId ? ('api/file.php?id=' + p.photoId) : '');
+  // 未登录时 state 仍是内置默认档案。登录页要读服务器返回的 publicProfiles，否则改过的头像和介绍不会出现。
+  const pub = publicProfiles[id];
+  const live = state && state.profiles && state.profiles[id];
+  const useLive = !!(session.userId && stateReady && live);
+  const p = useLive ? live : (pub || null);
+  const photo = p ? (p.photo || (p.photoId ? ('api/file.php?id=' + p.photoId) : '')) : '';
   return {
     ...base,
-    name: p.name || base.name,
-    tagline: p.tagline || base.tagline,
-    avatar: p.avatar || base.avatar,
+    name: p && p.name ? p.name : base.name,
+    tagline: p ? (p.tagline || '') : base.tagline,
+    avatar: p && p.avatar ? p.avatar : base.avatar,
     photo: session.userId ? safeImg(photo) : '',
-    nick: p.nick || '',
+    nick: p && p.nick ? p.nick : '',
   };
 }
 /** 头像：上传过照片就显示照片，否则显示表情。 */
