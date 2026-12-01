@@ -355,9 +355,16 @@ function person(id) {
     name: p.name || base.name,
     tagline: p.tagline || base.tagline,
     avatar: p.avatar || base.avatar,
+    photo: safeImg(p.photo),
     nick: p.nick || '',
     pin: /^\d{6}$/.test(pin) ? pin : INITIAL_PIN,
   };
+}
+/** 头像：上传过照片就显示照片，否则显示表情。 */
+function avatarHtml(u, cls = '') {
+  if (!u) return '';
+  const inner = u.photo ? `<img src="${u.photo}" alt="${esc(u.name)}的头像">` : esc(u.avatar);
+  return `<span class="avatar ${cls}${u.photo ? ' photo' : ''}" style="background:${u.color}">${inner}</span>`;
 }
 function userName(id) {
   const p = person(id);
@@ -551,6 +558,34 @@ function compressImage(file, maxSize = 1000, quality = 0.7) {
   });
 }
 
+/** 头像照片：从中间裁成正方形，缩到 size×size 的 JPEG，存进 localStorage 也不会太占地方。 */
+function squareImage(file, size = AVATAR_PHOTO_SIZE, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    if (!file || !/^image\//.test(file.type)) { reject(new Error('请选择一张照片')); return; }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('读取照片失败'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('无法识别这张照片'));
+      img.onload = () => {
+        const side = Math.min(img.width, img.height);
+        const sx = (img.width - side) / 2;
+        const sy = (img.height - side) / 2;
+        const out = Math.min(size, side);
+        const canvas = document.createElement('canvas');
+        canvas.width = out; canvas.height = out;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, out, out);
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, out, out);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 /** <input type=file onchange="handleImageInput(this, 'xxx')">，回调名必须是全局函数。 */
 async function handleImageInput(input, callbackName, arg) {
   const file = input.files && input.files[0];
@@ -594,7 +629,7 @@ function renderLogin() {
         const x = person(id);
         const hint = x.pin === INITIAL_PIN ? `初始 PIN ${INITIAL_PIN}` : '已设置个人 PIN';
         return `<button class="avatar-btn ${login.selected === id ? 'on' : ''} ${x.role}" style="--i:${i}" onclick="selectLoginUser('${id}')">
-          <span class="avatar" style="background:${x.color}">${x.avatar}</span>
+          ${avatarHtml(x)}
           <span class="name">${esc(x.name)}</span>
           <span class="tiny">${esc(x.tagline)}</span>
           <span class="demo-pin">${hint}</span>
@@ -603,7 +638,7 @@ function renderLogin() {
     </div>
     ${u ? `
     <div class="pin-box">
-      <div class="muted">${u.avatar} ${esc(u.name)}，请输入 PIN</div>
+      <div class="muted pin-who">${avatarHtml(u, 'xs')} ${esc(u.name)}，请输入 PIN</div>
       <div class="pin-dots" id="pin-dots">${pinDotsHtml()}</div>
       ${locked ? `<p class="chip red" id="lock-msg">输错次数太多，请 ${Math.ceil((lock.until - Date.now()) / 1000)} 秒后再试</p>` : ''}
       <div class="pin-pad">

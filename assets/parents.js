@@ -204,7 +204,7 @@ function viewKidsAdmin() {
       const lv = levelInfo(k.xp);
       const today = k.practice.history[todayStr()] || 0;
       return `<div class="card">
-        <div class="row"><span class="avatar sm" style="background:${u.color}">${u.avatar}</span><div class="grow"><b>${esc(u.name)}</b> <span class="tiny">${u.grade} 年级 · Lv${lv.level} ${lv.title}</span><div class="tiny">今日${esc(k.practice.instrument)} ${formatTime(today)} / ${k.practice.targetMin} 分钟</div></div><span class="points-badge">⭐ ${k.points}</span></div>
+        <div class="row">${avatarHtml(u, 'sm')}<div class="grow"><b>${esc(u.name)}</b> <span class="tiny">${u.grade} 年级 · Lv${lv.level} ${lv.title}</span><div class="tiny">今日${esc(k.practice.instrument)} ${formatTime(today)} / ${k.practice.targetMin} 分钟</div></div><span class="points-badge">⭐ ${k.points}</span></div>
         <h4 class="mt">积分</h4>
         <input id="pr-${id}" class="input mt" placeholder="原因（如：主动收拾房间）">
         <div class="row wrap-row mt">${[1, 5, 10].map((n) => `<button class="btn sm green" onclick="parentPoints('${id}', ${n})">+${n}</button>`).join('')}${[-5, -10].map((n) => `<button class="btn sm red" onclick="parentPoints('${id}', ${n})">${n}</button>`).join('')}</div>
