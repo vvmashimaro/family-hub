@@ -302,6 +302,7 @@ function renderKidShell(u, tab, active) {
   return `
   <div class="kid-shell">
     <aside class="side" aria-label="导航">
+      <img class="brand-mark side-brand" src="assets/logo.svg" alt="seven11" width="1800" height="620">
       <div class="side-me">
         ${avatarHtml(u, 'xl bob')}
         <div class="side-name">${esc(u.name)}${u.nick ? `<small>${esc(u.nick)}</small>` : ''}</div>
@@ -319,6 +320,7 @@ function renderKidShell(u, tab, active) {
       </div>
     </aside>
     <main class="kid-main">
+      <img class="brand-mark page-brand" src="assets/logo.svg" alt="seven11" width="1800" height="620">
       <header class="page-head">
         <span class="ph-icon">${p.icon}</span>
         <div class="grow">
@@ -341,6 +343,7 @@ function renderParentShell(u, tabs, tab, active) {
   return `
   <div class="parent-shell">
     <header class="p-top">
+      <img class="brand-mark p-brand" src="assets/logo.svg" alt="seven11" width="1800" height="620">
       <div class="p-row">
         ${avatarHtml(u, 'sm')}
         <div class="grow p-hi">${greeting()}，${esc(u.name)}<small>${todayLabel()}</small></div>
@@ -407,10 +410,10 @@ function afterRender() {
 }
 
 function renderBooting() {
-  return `<div class="login"><div style="font-size:54px">🏡</div><p class="muted">正在连接家庭服务器…</p></div>`;
+  return `<div class="login"><img class="login-logo" src="assets/logo.svg" alt="seven11" width="1800" height="620"><p class="muted">正在连接家庭服务器…</p></div>`;
 }
 function renderBootError() {
-  return `<div class="login"><div style="font-size:54px">🏡</div><h1>暂时打不开</h1><p class="sub">${esc(bootError || '连不上服务器')}</p><button class="btn primary" onclick="boot()">再试一次</button></div>`;
+  return `<div class="login"><img class="login-logo" src="assets/logo.svg" alt="seven11" width="1800" height="620"><h1>暂时打不开</h1><p class="sub">${esc(bootError || '连不上服务器')}</p><button class="btn primary" onclick="boot()">再试一次</button></div>`;
 }
 function render() {
   const root = document.getElementById('app');

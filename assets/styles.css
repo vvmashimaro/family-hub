@@ -658,14 +658,22 @@ body.role-kid .toast { font-size: 18px; padding: 14px 26px; }
 .login-sky i:nth-child(3) { width: 30vmax; height: 30vmax; bottom: -10vmax; left: 20vw; background: #b9dcff; animation-delay: -8s; }
 .login-sky i:nth-child(4) { width: 20vmax; height: 20vmax; bottom: 10vh; right: 10vw; background: #c4f1d9; animation-delay: -2s; }
 .login-sky i:nth-child(5) { width: 16vmax; height: 16vmax; top: 30vh; left: 35vw; background: #fff0a8; animation-delay: -11s; opacity: .35; }
-.login-logo { font-size: 76px; line-height: 1; filter: drop-shadow(0 10px 18px rgba(232, 96, 44, .3)); animation: floaty 4s ease-in-out infinite; }
+.login-logo { display: block; width: min(440px, 88vw); height: auto; margin: 0 auto 4px; filter: drop-shadow(0 8px 14px rgba(7, 132, 58, .18)); animation: floaty 4.5s ease-in-out infinite; }
+.brand-mark { display: block; width: auto; height: 32px; }
+.side-brand { height: 40px; margin: 0 auto 8px; }
+.page-brand { display: none; height: 28px; margin: 0 0 10px; }
+.p-brand { height: 30px; margin: 0 0 8px; }
+@media (max-width: 1060px) {
+  .side-brand { display: none; }
+  .page-brand { display: block; }
+}
 .login h1 { font-size: 34px; font-weight: 900; margin-top: 8px; letter-spacing: 2px; }
 .avatar-btn { background: rgba(255, 255, 255, .86); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-color: transparent; transition: transform .3s cubic-bezier(.34, 1.56, .64, 1), box-shadow .25s, border-color .25s; }
 .avatar-btn .avatar { transition: transform .4s cubic-bezier(.34, 1.56, .64, 1); }
 .avatar-btn.on { transform: translateY(-4px); }
 .avatar-btn.on .avatar { transform: scale(1.12) rotate(-6deg); }
 @media (hover: hover) { .avatar-btn:hover .avatar { transform: scale(1.08) rotate(4deg); } }
-.login.intro .login-logo { animation: phPop .8s cubic-bezier(.34, 1.56, .64, 1), floaty 4s .8s ease-in-out infinite; }
+.login.intro .login-logo { animation: rise .55s cubic-bezier(.2, .8, .2, 1) both, floaty 4.5s .55s ease-in-out infinite; }
 .login.intro h1, .login.intro .sub { animation: rise .6s .1s cubic-bezier(.2, .8, .2, 1) both; }
 .login.intro .avatar-btn { animation: cardIn .65s cubic-bezier(.34, 1.56, .64, 1) both; animation-delay: calc(.15s + var(--i) * .08s); }
 @keyframes cardIn { from { opacity: 0; transform: translateY(40px) scale(.85); } to { opacity: 1; transform: none; } }

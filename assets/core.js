@@ -714,9 +714,8 @@ function renderLogin() {
   return `
   <div class="login">
     <div class="login-sky" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-    <div class="login-logo" aria-hidden="true">🏡</div>
-    <h1>家庭数字小屋</h1>
-    <p class="sub">Family Hub Pro · 选一个头像，输入 6 位 PIN</p>
+    <img class="login-logo" src="assets/logo.svg" alt="seven11" width="1800" height="620">
+    <p class="sub">选一个头像，输入 6 位 PIN</p>
     <div class="avatar-grid">
       ${USER_ORDER.map((id, i) => {
         const x = person(id);
