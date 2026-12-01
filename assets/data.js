@@ -15,6 +15,14 @@ const USERS = {
   younger: { id: 'younger', name: '妹妹', role: 'kid', grade: 1, avatar: '🧒🏻', color: '#dcfce7', tagline: '一年级 · 架子鼓小鼓手', theme: 'kid-younger', instrument: '架子鼓', instrumentIcon: '🥁', cheer: false, defaultTab: 'practice' },
 };
 const USER_ORDER = ['older', 'younger', 'mom', 'dad'];
+// 设置里可选的头像。第一个是原来的默认头像。
+const AVATAR_CHOICES = {
+  older: ['👧🏻', '👸🏻', '🧚🏻‍♀️', '💃🏻', '🦄', '🐱', '🐰', '🦋', '🌸', '🎹', '🌈', '⭐'],
+  younger: ['🧒🏻', '👦🏻', '🐼', '🐯', '🦖', '🐶', '🐸', '🐧', '🚀', '🥁', '⚽', '🍓'],
+  mom: ['👩🏻', '👩🏻‍💼', '👩🏻‍💻', '👩🏻‍🍳', '🧘🏻‍♀️', '👩🏻‍🎨', '🦊', '🐨', '🌷', '☕', '🌙', '💐'],
+  dad: ['👨🏻', '👨🏻‍💻', '👨🏻‍🍳', '🧔🏻', '👨🏻‍🔬', '🚴🏻‍♂️', '🦁', '🐻', '🤖', '🎸', '⛰️', '🏀'],
+};
+const AVATAR_PHOTO_SIZE = 256;
 const KID_IDS = ['older', 'younger'];
 
 const MATH_LEVELS = [

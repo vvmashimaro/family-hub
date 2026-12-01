@@ -64,18 +64,92 @@ function stopAllTimers() {
   clearInterval(kl.handle);
 }
 
+const avatarDraft = { emoji: '', photo: '' };
+function avatarChoices(id) {
+  const list = (AVATAR_CHOICES[id] || []).slice();
+  const cur = person(id).avatar;
+  if (cur && !list.includes(cur)) list.unshift(cur);
+  return list;
+}
+function avatarPickerHtml(u) {
+  const preview = { ...u, avatar: avatarDraft.emoji, photo: avatarDraft.photo };
+  return `
+    <div class="av-head">
+      <span id="av-preview">${avatarHtml(preview, 'lg')}</span>
+      <div class="grow">
+        <b>头像</b>
+        <div class="tiny">${avatarDraft.photo ? '正在用照片。点下面的表情可以换回表情头像。' : '点一个表情，或者上传一张照片。'}</div>
+        <div class="row wrap-row mt">
+          <label class="btn sm primary">📷 上传照片<input type="file" accept="image/*" class="sr-only" onchange="avatarUpload(this)"></label>
+          ${avatarDraft.photo ? '<button class="btn sm" onclick="avatarClearPhoto()">不用照片</button>' : ''}
+        </div>
+      </div>
+    </div>
+    <div class="av-pick" role="radiogroup" aria-label="选择头像">
+      ${avatarChoices(u.id).map((e) => `<button type="button" role="radio" aria-checked="${!avatarDraft.photo && avatarDraft.emoji === e}" class="${!avatarDraft.photo && avatarDraft.emoji === e ? 'on' : ''}" style="background:${u.color}" onclick="avatarPick('${e}')">${e}</button>`).join('')}
+    </div>
+    <label class="field">也可以自己输入一个表情<input id="set-avatar" class="input" maxlength="12" value="${esc(avatarDraft.emoji)}" oninput="avatarType(this.value)"></label>`;
+}
+function refreshAvatarPicker() {
+  const box = document.getElementById('av-box');
+  if (box) box.innerHTML = avatarPickerHtml(me());
+}
+function avatarPick(e) {
+  avatarDraft.emoji = e;
+  avatarDraft.photo = '';
+  playTap();
+  refreshAvatarPicker();
+}
+function avatarType(v) {
+  const e = Array.from(String(v).trim()).slice(0, 8).join('');
+  if (!e) return;
+  const hadPhoto = !!avatarDraft.photo;
+  avatarDraft.emoji = e;
+  avatarDraft.photo = '';
+  if (hadPhoto) {
+    refreshAvatarPicker();
+    const input = document.getElementById('set-avatar');
+    if (input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+    return;
+  }
+  const box = document.getElementById('av-box');
+  if (!box) return;
+  document.getElementById('av-preview').innerHTML = avatarHtml({ ...me(), avatar: e, photo: '' }, 'lg');
+  box.querySelectorAll('.av-pick button').forEach((b) => {
+    const on = b.textContent === e;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', String(on));
+  });
+}
+async function avatarUpload(input) {
+  const file = input.files && input.files[0];
+  input.value = '';
+  if (!file) return;
+  try {
+    avatarDraft.photo = await squareImage(file);
+    refreshAvatarPicker();
+    toast('照片已裁成方形，记得点「保存登录卡片」', 'ok');
+  } catch (e) {
+    toast(e.message || '照片处理失败', 'err');
+  }
+}
+function avatarClearPhoto() {
+  avatarDraft.photo = '';
+  refreshAvatarPicker();
+}
+
 function openSettings() {
   const u = me();
+  avatarDraft.emoji = u.avatar;
+  avatarDraft.photo = u.photo || '';
   openModal(`${modalHead('⚙️ 设置')}
   <div class="stack">
-    <p class="small">当前登录：${u.avatar} <b>${esc(u.name)}</b></p>
-    <p class="tiny">登录卡片上的名字、介绍和头像，改完之后登录页会一起变。PIN 存在这台浏览器里。</p>
+    <p class="small row">当前登录：${avatarHtml(u, 'xs')} <b>${esc(u.name)}</b></p>
+    <p class="tiny">登录卡片上的名字、介绍和头像，改完之后登录页会一起变。头像照片和 PIN 都只存在这台浏览器里。</p>
+    <div id="av-box" class="stack">${avatarPickerHtml(u)}</div>
     <label class="field">显示名称<input id="set-name" class="input" maxlength="12" value="${esc(u.name)}"></label>
     <label class="field">登录页介绍<input id="set-tagline" class="input" maxlength="40" value="${esc(u.tagline)}"></label>
-    <div class="grid-2">
-      <label class="field">头像表情<input id="set-avatar" class="input" maxlength="4" value="${esc(u.avatar)}"></label>
-      <label class="field">昵称（可选）<input id="set-nick" class="input" maxlength="12" value="${esc(u.nick || '')}"></label>
-    </div>
+    <label class="field">昵称（可选）<input id="set-nick" class="input" maxlength="12" value="${esc(u.nick || '')}"></label>
     <button class="btn primary block" onclick="saveProfileCard()">保存登录卡片</button>
     <h4>修改 PIN</h4>
     <p class="tiny">先填现在的 PIN，再设一个新的 6 位数字。不会显示出来，也不会发到任何服务器。</p>
@@ -97,9 +171,16 @@ function saveProfileCard() {
   if (!name) { toast('名字不能空着'); return; }
   p.name = name.slice(0, 12);
   p.tagline = val('set-tagline').slice(0, 40);
-  p.avatar = val('set-avatar').slice(0, 4) || p.avatar;
+  const prev = { avatar: p.avatar, photo: p.photo };
+  p.avatar = avatarDraft.emoji || p.avatar;
+  if (avatarDraft.photo) p.photo = avatarDraft.photo;
+  else delete p.photo;
   p.nick = val('set-nick').slice(0, 12);
-  save();
+  if (!save()) {
+    p.avatar = prev.avatar;
+    if (prev.photo) p.photo = prev.photo; else delete p.photo;
+    return;
+  }
   closeModal();
   render();
   toast('登录卡片已更新', 'ok');
@@ -181,7 +262,7 @@ function renderKidShell(u, tab, active) {
   <div class="kid-shell">
     <aside class="side" aria-label="导航">
       <div class="side-me">
-        <span class="avatar xl bob" style="background:${u.color}">${u.avatar}</span>
+        ${avatarHtml(u, 'xl bob')}
         <div class="side-name">${esc(u.name)}${u.nick ? `<small>${esc(u.nick)}</small>` : ''}</div>
         <div class="side-level"><span>Lv.${lv.level} ${esc(lv.title)}</span><div class="progress"><i style="width:${lv.into}%"></i></div></div>
       </div>
@@ -220,7 +301,7 @@ function renderParentShell(u, tabs, tab, active) {
   <div class="parent-shell">
     <header class="p-top">
       <div class="p-row">
-        <span class="avatar sm" style="background:${u.color}">${u.avatar}</span>
+        ${avatarHtml(u, 'sm')}
         <div class="grow p-hi">${greeting()}，${esc(u.name)}<small>${todayLabel()}</small></div>
         ${pending ? `<button class="chip red" style="border:none" onclick="go('kids')">🎟️ ${pending} 待审批</button>` : ''}
         <button class="icon-btn" aria-label="设置" onclick="openSettings()">⚙️</button>
