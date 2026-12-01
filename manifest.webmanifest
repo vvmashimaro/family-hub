@@ -1,7 +1,7 @@
 {
   "name": "家庭数字小屋 · Family Hub Pro",
   "short_name": "Family Hub",
-  "description": "孩子练琴口算、家庭待办旅行、家长资讯与保险箱的家庭小站",
+  "description": "孩子练琴、思维和语言，家庭待办与旅行，家长资讯与保险箱的家庭小站",
   "lang": "zh-CN",
   "start_url": "./",
   "scope": "./",

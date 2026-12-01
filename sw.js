@@ -1,15 +1,25 @@
 // 离线缓存：首次打开后，再次访问即使断网也能使用。修改任何静态文件后请把版本号 +1。
-const CACHE = 'family-hub-pro-v2';
+const CACHE = 'family-hub-pro-v3';
 const ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
   './assets/styles.css',
   './assets/icon.svg',
-  './assets/maps.js',
+  './assets/leaflet/leaflet.css',
+  './assets/leaflet/leaflet.js',
+  './assets/leaflet/images/marker-icon.png',
+  './assets/leaflet/images/marker-icon-2x.png',
+  './assets/leaflet/images/marker-shadow.png',
+  './assets/leaflet/images/layers.png',
+  './assets/leaflet/images/layers-2x.png',
+  './assets/geo.js',
+  './assets/content.js',
   './assets/data.js',
   './assets/core.js',
+  './assets/puzzles.js',
   './assets/kids.js',
+  './assets/study.js',
   './assets/public.js',
   './assets/parents.js',
   './assets/app.js',

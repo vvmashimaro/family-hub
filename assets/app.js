@@ -1,13 +1,12 @@
 'use strict';
 
-const view = { space: 'mine', tab: { mine: null, public: 'trip' } };
+const view = { space: 'mine', tab: { mine: null, public: 'todos' } };
 
 const PUBLIC_TABS = [
-  { key: 'trip', label: '✈️ 旅行', render: () => viewTrip() },
   { key: 'todos', label: '✅ 待办', render: () => viewTodos() },
-  { key: 'packing', label: '🧳 行李', render: () => viewPacking() },
   { key: 'wheel', label: '🎡 转盘', render: () => viewWheel() },
   { key: 'recipes', label: '🍳 菜谱', render: () => viewRecipes() },
+  { key: 'trip', label: '✈️ 旅行', render: () => viewTrip() },
   { key: 'map', label: '🗺️ 足迹', render: () => viewMap() },
 ];
 
@@ -17,14 +16,15 @@ function mineTabs(u) {
       { key: 'news', label: '📰 资讯', render: viewNews },
       { key: 'startup', label: '🚀 创业', render: viewStartup },
       { key: 'kids', label: '👧 孩子', render: viewKidsAdmin },
+      { key: 'puzzles', label: '🎮 益智', render: viewParentPuzzles },
       { key: 'vault', label: '🔐 保险箱', render: viewVault },
     ];
   }
   const tabs = [{ key: 'practice', label: `${u.instrumentIcon} 练${u.instrument === '钢琴' ? '琴' : '鼓'}`, render: viewPractice }];
   if (u.cheer) tabs.push({ key: 'cheer', label: '📣 啦啦操', render: viewCheer });
   tabs.push(
-    { key: 'math', label: '🧮 口算', render: viewMath },
-    { key: 'recite', label: '📖 背诵', render: viewRecite },
+    { key: 'thinking', label: '🧠 思维', render: viewThinking },
+    { key: 'language', label: '📖 语言', render: viewLanguage },
     { key: 'points', label: '⭐ 积分', render: viewPoints },
     { key: 'shop', label: '🛍️ 商店', render: viewShop },
     { key: 'games', label: '🎮 游戏', render: viewGames },
@@ -58,7 +58,6 @@ function stopAllTimers() {
     save();
   }
   if (metro.running) metroStop();
-  if (mathSession) clearInterval(mathSession.handle);
   clearInterval(lb.handle);
   lb.running = false;
   clearInterval(kl.handle);
@@ -69,12 +68,54 @@ function openSettings() {
   openModal(`${modalHead('⚙️ 设置')}
   <div class="stack">
     <p class="small">当前登录：${u.avatar} <b>${esc(u.name)}</b></p>
-    <p class="tiny">所有数据保存在这台设备的浏览器里（localStorage 键名 <code>${STORAGE_KEY}</code>），换设备或清理浏览器数据会丢失。</p>
+    <p class="tiny">登录卡片上的名字、介绍和头像，改完之后登录页会一起变。PIN 存在这台浏览器里。</p>
+    <label class="field">显示名称<input id="set-name" class="input" maxlength="12" value="${esc(u.name)}"></label>
+    <label class="field">登录页介绍<input id="set-tagline" class="input" maxlength="40" value="${esc(u.tagline)}"></label>
+    <div class="grid-2">
+      <label class="field">头像表情<input id="set-avatar" class="input" maxlength="4" value="${esc(u.avatar)}"></label>
+      <label class="field">昵称（可选）<input id="set-nick" class="input" maxlength="12" value="${esc(u.nick || '')}"></label>
+    </div>
+    <button class="btn primary block" onclick="saveProfileCard()">保存登录卡片</button>
+    <h4>修改 PIN</h4>
+    <p class="tiny">先填现在的 PIN，再设一个新的 6 位数字。不会显示出来，也不会发到任何服务器。</p>
+    <input id="set-pin-old" class="input" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="当前 PIN">
+    <input id="set-pin-new" class="input mt" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="新的 6 位 PIN">
+    <input id="set-pin-2" class="input mt" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="再输入一次新 PIN">
+    <button class="btn block mt" onclick="saveProfilePin()">更新 PIN</button>
+    <p class="tiny">其他数据也在这台设备上（localStorage 键名 <code>${STORAGE_KEY}</code>）。旅行附件在浏览器的 IndexedDB 里，换设备或清理数据会丢失，备份 JSON 不含这些文件。</p>
     <button class="btn block" onclick="exportData()">⬇️ 导出备份（JSON）</button>
     <label class="btn block">⬆️ 导入备份<input type="file" accept="application/json,.json" class="sr-only" onchange="importData(this)"></label>
     <button class="btn red block" onclick="resetDemoData()">↺ 重置演示数据</button>
     <button class="btn block" onclick="closeModal();logout()">🚪 退出登录</button>
   </div>`);
+}
+function saveProfileCard() {
+  const p = state.profiles && state.profiles[session.userId];
+  if (!p) return;
+  const name = val('set-name');
+  if (!name) { toast('名字不能空着'); return; }
+  p.name = name.slice(0, 12);
+  p.tagline = val('set-tagline').slice(0, 40);
+  p.avatar = val('set-avatar').slice(0, 4) || p.avatar;
+  p.nick = val('set-nick').slice(0, 12);
+  save();
+  closeModal();
+  render();
+  toast('登录卡片已更新', 'ok');
+}
+function saveProfilePin() {
+  const p = state.profiles && state.profiles[session.userId];
+  if (!p) return;
+  const cur = val('set-pin-old');
+  const next = val('set-pin-new');
+  const again = val('set-pin-2');
+  if (cur !== p.pin) { toast('当前 PIN 不对'); return; }
+  if (!/^\d{6}$/.test(next)) { toast('新 PIN 需要是 6 位数字'); return; }
+  if (next !== again) { toast('两次输入的新 PIN 不一致'); return; }
+  p.pin = next;
+  save();
+  closeModal();
+  toast('PIN 已更新，下次用新的进入', 'ok');
 }
 function exportData() {
   const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
@@ -96,7 +137,7 @@ function importData(input) {
       if (!isPlainObject(data) || !data.kids || !data.public) throw new Error('bad');
       if (!confirm('导入会覆盖这台设备上的当前数据，确定吗？')) return;
       stopAllTimers();
-      state = mergeDefaults(data, DEFAULT_STATE);
+      state = mergeDefaults(migrateState(data), DEFAULT_STATE);
       save(); closeModal(); render();
       toast('导入成功', 'ok');
     } catch (e) {
@@ -145,6 +186,7 @@ function render() {
   if (!root) return;
   const y = window.scrollY;
   const prevUser = root.getAttribute('data-user');
+  if (typeof destroyFootprintMap === 'function') destroyFootprintMap();
   try {
     root.innerHTML = session.userId ? renderShell() : renderLogin();
   } catch (e) {
@@ -153,6 +195,7 @@ function render() {
   }
   root.setAttribute('data-user', session.userId || '');
   if (prevUser === (session.userId || '')) window.scrollTo(0, y);
+  if (document.getElementById('fp-map') && typeof initFootprintMap === 'function') initFootprintMap();
 }
 
 function init() {

@@ -4,12 +4,15 @@ const STORAGE_KEY = 'FAMILY_HUB_PRO_V1';
 const SESSION_KEY = 'FAMILY_HUB_PRO_V1_SESSION';
 const LOCK_KEY = 'FAMILY_HUB_PRO_V1_LOCK';
 
-// 演示用测试 PIN：只写在代码里，不写入 localStorage。纯前端校验，不是真正的安全措施。
+// 角色的固定信息。显示名、简介、头像和 PIN 存在 state.profiles，可在设置里改。
+// 初始 PIN 一律是 INITIAL_PIN。旧的演示 PIN 只在迁移里识别，不再作为默认值。
+const INITIAL_PIN = '000000';
+const RETIRED_DEMO_PINS = ['111111', '222222', '333333', '444444'];
 const USERS = {
-  dad: { id: 'dad', name: '爸爸', role: 'parent', avatar: '👨🏻', color: '#dbeafe', pin: '111111', tagline: '科技 & AI 爱好者 · 家庭大厨', theme: 'tech', defaultTab: 'news' },
-  mom: { id: 'mom', name: '妈妈', role: 'parent', avatar: '👩🏻', color: '#fce7f3', pin: '222222', tagline: 'AI 产品创业者 · 家庭总管', theme: 'tech', defaultTab: 'startup' },
-  older: { id: 'older', name: '姐姐', role: 'kid', grade: 3, avatar: '👧🏻', color: '#fef3c7', pin: '333333', tagline: '三年级 · 钢琴 & 啦啦操', theme: 'kid-older', instrument: '钢琴', instrumentIcon: '🎹', cheer: true, defaultTab: 'practice' },
-  younger: { id: 'younger', name: '妹妹', role: 'kid', grade: 1, avatar: '🧒🏻', color: '#dcfce7', pin: '444444', tagline: '一年级 · 架子鼓小鼓手', theme: 'kid-younger', instrument: '架子鼓', instrumentIcon: '🥁', cheer: false, defaultTab: 'practice' },
+  dad: { id: 'dad', name: '爸爸', role: 'parent', avatar: '👨🏻', color: '#dbeafe', tagline: '科技 & AI 爱好者 · 家庭大厨', theme: 'tech', defaultTab: 'news' },
+  mom: { id: 'mom', name: '妈妈', role: 'parent', avatar: '👩🏻', color: '#fce7f3', tagline: 'AI 产品创业者 · 家庭总管', theme: 'tech', defaultTab: 'startup' },
+  older: { id: 'older', name: '姐姐', role: 'kid', grade: 3, avatar: '👧🏻', color: '#fef3c7', tagline: '三年级 · 钢琴 & 啦啦操', theme: 'kid-older', instrument: '钢琴', instrumentIcon: '🎹', cheer: true, defaultTab: 'practice' },
+  younger: { id: 'younger', name: '妹妹', role: 'kid', grade: 1, avatar: '🧒🏻', color: '#dcfce7', tagline: '一年级 · 架子鼓小鼓手', theme: 'kid-younger', instrument: '架子鼓', instrumentIcon: '🥁', cheer: false, defaultTab: 'practice' },
 };
 const USER_ORDER = ['older', 'younger', 'mom', 'dad'];
 const KID_IDS = ['older', 'younger'];
@@ -23,6 +26,12 @@ const MATH_LEVELS = [
   { key: 'add100_yes', name: '100 以内进退位', desc: '如 47+38、72−29', max: 100, carry: 'yes' },
 ];
 const MATH_QUESTION_COUNT = 10;
+const THINK_QUESTION_COUNT = 5;
+const THINK_PASS_MAX_WRONG = 1;
+const VOCAB_NEW_PER_DAY = 3;
+const VOCAB_REVIEW_PER_DAY = 7;
+const PUZZLE_LIMIT_SEC = 20 * 60;
+const TRIP_FILE_MAX_BYTES = 8 * 1024 * 1024;
 
 const PACK_CATS = ['证件钱物', '姐妹衣物', '电子设备', '常用药品', '其他'];
 const NEWS_CHANNELS = [
@@ -96,8 +105,10 @@ function kidDefaults(id) {
     },
     cheer: isOlder
       ? {
-          eventName: '冬季校园啦啦操展演',
-          eventDate: '2026-12-20',
+          events: [
+            { id: 'ev1', kind: 'performance', name: '冬季校园啦啦操展演', date: '2026-12-20T09:30', note: '学校礼堂' },
+            { id: 'ev2', kind: 'competition', name: '区啦啦操锦标赛', date: '2027-03-15T14:00', note: '区体育馆' },
+          ],
           sessions: 6,
           sessionLog: [],
           gear: [
@@ -106,9 +117,30 @@ function kidDefaults(id) {
             { id: 'g3', name: '蝴蝶结发饰 & 皮筋', done: false },
             { id: 'g4', name: '白色软底运动鞋 & 白袜', done: false },
           ],
+          drills: [
+            { id: 'dr1', name: '跳跃', count: 2 },
+            { id: 'dr2', name: '转体', count: 1 },
+            { id: 'dr3', name: '舞蹈动作', count: 3 },
+            { id: 'dr4', name: '口号', count: 0 },
+          ],
         }
       : null,
     mathRecords: demoMathRecords(),
+    thinking: {
+      cleared: { g3: 0, g4: 0, g5: 0, g6: 0 },
+      wordGrade: 3,
+      words: { date: '', assigned: [], answered: {}, seen: [] },
+    },
+    vocab: {
+      learned: [],
+      weak: [],
+      retry: [],
+      date: '',
+      queue: null,
+      pos: 0,
+      done: {},
+      rewardDate: '',
+    },
     recite: isOlder
       ? [
           { id: 'r1', title: 'Unit 4 核心单词 15 个', type: '英语', count: 2, done: false },
@@ -124,8 +156,16 @@ function kidDefaults(id) {
 
 function buildDefaultState() {
   return {
-    version: 1,
+    version: 2,
     createdAt: Date.now(),
+    profiles: {
+      dad: { name: '爸爸', tagline: '科技 & AI 爱好者 · 家庭大厨', avatar: '👨🏻', nick: '', pin: INITIAL_PIN },
+      mom: { name: '妈妈', tagline: 'AI 产品创业者 · 家庭总管', avatar: '👩🏻', nick: '', pin: INITIAL_PIN },
+      older: { name: '姐姐', tagline: '三年级 · 钢琴 & 啦啦操', avatar: '👧🏻', nick: '', pin: INITIAL_PIN },
+      younger: { name: '妹妹', tagline: '一年级 · 架子鼓小鼓手', avatar: '🧒🏻', nick: '', pin: INITIAL_PIN },
+    },
+    playtime: {},
+    puzzleBest: {},
     ui: {
       gameMode: null,
       mapRegion: 'china',
@@ -145,18 +185,22 @@ function buildDefaultState() {
     ],
     public: {
       trip: {
+        id: 'trip-srilanka',
         title: '斯里兰卡寒假亲子游',
         dest: '科伦坡 → 康提 → 锡吉里耶 → 加勒',
         start: '2027-01-26',
         days: 8,
         flight: '待确认',
+        files: [],
         itinerary: [
-          '第 1 天：抵达科伦坡，海边看日落',
-          '第 2–3 天：康提佛牙寺、皇家植物园',
-          '第 4 天：锡吉里耶狮子岩（早上爬，带水）',
-          '第 5 天：平尼瓦拉大象孤儿院',
-          '第 6–7 天：加勒古城、海边小镇看海龟',
-          '第 8 天：返程',
+          { id: 'iti1', date: '2027-01-26', time: '16:30', title: '抵达科伦坡', note: '海边看日落' },
+          { id: 'iti2', date: '2027-01-27', time: '09:00', title: '康提佛牙寺', note: '' },
+          { id: 'iti3', date: '2027-01-28', time: '10:00', title: '皇家植物园', note: '康提' },
+          { id: 'iti4', date: '2027-01-29', time: '07:30', title: '锡吉里耶狮子岩', note: '早上爬，记得带水' },
+          { id: 'iti5', date: '2027-01-30', time: '09:00', title: '平尼瓦拉大象孤儿院', note: '' },
+          { id: 'iti6', date: '2027-01-31', time: '14:00', title: '加勒古城', note: '海边小镇看海龟' },
+          { id: 'iti7', date: '2027-02-01', time: '10:00', title: '加勒海边休息', note: '' },
+          { id: 'iti8', date: '2027-02-02', time: '11:00', title: '返程', note: '' },
         ],
       },
       todos: [
@@ -193,33 +237,38 @@ function buildDefaultState() {
           img: '', createdAt: ts('2026-11-01'),
         },
       ],
-      // 坐标按 tools/build_maps.py 的投影换算；“成都（出发地）”是地图上的 🏠（见 public.js 的 HOME）。
+      // 家的位置。旧存档若没有这一项，迁移时补成成都。
+      home: { name: '成都（出发地）', lat: 30.67, lng: 104.066 },
       footprints: [
-        { id: 'f2', region: 'china', name: '三亚市 · 海南', x: 58.6, y: 94.2, date: '2025-01', status: 'visited', note: '姐妹俩第一次挖沙看海', album: 'https://pan.baidu.com/', photos: [] },
-        { id: 'f3', region: 'china', name: '北京市', x: 69.4, y: 38.7, date: '2025-10', status: 'visited', note: '故宫 + 自然博物馆深度游', album: '', photos: [] },
-        { id: 'f4', region: 'world', name: '巴塞罗那 · 西班牙', x: 50.6, y: 30.0, date: '2026-08', status: 'visited', note: '高迪建筑、美术馆与地中海海滩', album: 'https://photos.google.com/', photos: [] },
-        { id: 'f5', region: 'world', name: '清迈 · 泰国', x: 77.5, y: 45.9, date: '2026-07', status: 'visited', note: '姐妹俩的暑期夏令营时光', album: '', photos: [] },
-        { id: 'f6', region: 'world', name: '阿德莱德 · 澳大利亚', x: 88.5, y: 83.8, date: '2026-02', status: 'visited', note: '南澳自驾、袋鼠岛与海边垂钓', album: '', photos: [] },
+        { id: 'f2', region: 'china', name: '三亚市 · 海南', x: 58.6, y: 94.2, lat: 18.26, lng: 109.50, date: '2025-01', status: 'visited', note: '姐妹俩第一次挖沙看海', album: 'https://pan.baidu.com/', photos: [] },
+        { id: 'f3', region: 'china', name: '北京市', x: 69.4, y: 38.7, lat: 39.907, lng: 116.416, date: '2025-10', status: 'visited', note: '故宫 + 自然博物馆深度游', album: '', photos: [] },
+        { id: 'f4', region: 'world', name: '巴塞罗那 · 西班牙', x: 50.6, y: 30.0, lat: 41.40, lng: 2.16, date: '2026-08', status: 'visited', note: '高迪建筑、美术馆与地中海海滩', album: 'https://photos.google.com/', photos: [] },
+        { id: 'f5', region: 'world', name: '清迈 · 泰国', x: 77.5, y: 45.9, lat: 18.822, lng: 99.0, date: '2026-07', status: 'visited', note: '姐妹俩的暑期夏令营时光', album: '', photos: [] },
+        { id: 'f6', region: 'world', name: '阿德莱德 · 澳大利亚', x: 88.5, y: 83.8, lat: -34.996, lng: 138.6, date: '2026-02', status: 'visited', note: '南澳自驾、袋鼠岛与海边垂钓', album: '', photos: [] },
       ],
     },
     parents: {
       newsRead: [],
       newsStarred: [],
-      startup: {
-        notes: [
-          { id: 'n1', text: 'AI 垂直产品 MVP 验证想法\n先做单点高频痛点，利用轻量化 Agent 工作流跑通付费闭环，不要一上来铺大平台。', at: ts('2026-11-29'), by: 'mom' },
-          { id: 'n2', text: '用户访谈记录要点\n目标用户最在意输出结果的稳定性与一键导出格式，而不是花哨的对话界面。', at: ts('2026-11-27'), by: 'mom' },
-        ],
-        ledger: [
-          { id: 'l1', type: 'out', amount: 145, cat: '', note: 'API Token 月度充值', date: '2026-11-26' },
-          { id: 'l2', type: 'out', amount: 88, cat: '', note: '云服务器与域名续费', date: '2026-11-20' },
-          { id: 'l3', type: 'in', amount: 1200, cat: '', note: '种子用户内测订阅收入', date: '2026-11-28' },
-        ],
-        bookmarks: [
-          { id: 'b1', title: 'Linear', url: 'https://linear.app', note: '交互标杆 · 极简高效的任务流与快捷键设计' },
-          { id: 'b2', title: 'Dify.ai', url: 'https://dify.ai', note: 'Agent 平台 · 可视化工作流编排参考' },
-          { id: 'b3', title: 'Product Hunt', url: 'https://www.producthunt.com', note: '每日灵感 · 追踪最新海外 AI 独立产品' },
-        ],
+      // 爸爸和妈妈的创业记录完全分开。演示账本原本就是妈妈的小本本，所以放在 mom 名下。
+      startupByUser: {
+        dad: { notes: [], ledger: [], bookmarks: [] },
+        mom: {
+          notes: [
+            { id: 'n1', text: 'AI 垂直产品 MVP 验证想法\n先做单点高频痛点，利用轻量化 Agent 工作流跑通付费闭环，不要一上来铺大平台。', at: ts('2026-11-29'), by: 'mom' },
+            { id: 'n2', text: '用户访谈记录要点\n目标用户最在意输出结果的稳定性与一键导出格式，而不是花哨的对话界面。', at: ts('2026-11-27'), by: 'mom' },
+          ],
+          ledger: [
+            { id: 'l1', type: 'out', amount: 145, cat: '', note: 'API Token 月度充值', date: '2026-11-26' },
+            { id: 'l2', type: 'out', amount: 88, cat: '', note: '云服务器与域名续费', date: '2026-11-20' },
+            { id: 'l3', type: 'in', amount: 1200, cat: '', note: '种子用户内测订阅收入', date: '2026-11-28' },
+          ],
+          bookmarks: [
+            { id: 'b1', title: 'Linear', url: 'https://linear.app', note: '交互标杆 · 极简高效的任务流与快捷键设计' },
+            { id: 'b2', title: 'Dify.ai', url: 'https://dify.ai', note: 'Agent 平台 · 可视化工作流编排参考' },
+            { id: 'b3', title: 'Product Hunt', url: 'https://www.producthunt.com', note: '每日灵感 · 追踪最新海外 AI 独立产品' },
+          ],
+        },
       },
       vault: {
         sizes: [
