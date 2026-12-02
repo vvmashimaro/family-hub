@@ -3,7 +3,7 @@
 require __DIR__ . '/bootstrap.php';
 
 fh_method('GET');
-$user = fh_require_user();
+$user = fh_require_pin_ready();
 $doc = fh_read_document();
 $state = fh_state_for_client($doc['state'], $user['id']);
 if ($state === []) {

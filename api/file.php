@@ -5,7 +5,7 @@ require __DIR__ . '/bootstrap.php';
 $method = (string) ($_SERVER['REQUEST_METHOD'] ?? '');
 if ($method === 'DELETE') {
     fh_method('DELETE');
-    $user = fh_require_user();
+    $user = fh_require_pin_ready();
     $id = (string) ($_GET['id'] ?? '');
     if (!preg_match('/^[a-f0-9]{32}$/', $id)) {
         fh_fail(404, '找不到这个文件');
@@ -16,8 +16,8 @@ if ($method === 'DELETE') {
     if (!$row) {
         fh_fail(404, '找不到这个文件');
     }
-    if ($row['kind'] === 'avatar' && $row['ref_id'] !== $user['id'] && $row['created_by'] !== $user['id']) {
-        fh_fail(403, '只能修改自己的头像');
+    if (!fh_can_delete_file($row, $user)) {
+        fh_fail(403, $row['kind'] === 'avatar' ? '只能修改自己的头像' : '只能删除自己上传的文件');
     }
     fh_delete_file_row($id);
     if ($row['kind'] === 'avatar') {
@@ -30,7 +30,7 @@ if ($method !== 'GET' && $method !== 'HEAD') {
     fh_fail(405, '不支持的请求');
 }
 
-fh_require_user();
+$user = fh_require_pin_ready();
 $id = (string) ($_GET['id'] ?? '');
 if (!preg_match('/^[a-f0-9]{32}$/', $id)) {
     http_response_code(404);
@@ -40,11 +40,11 @@ if (!preg_match('/^[a-f0-9]{32}$/', $id)) {
     echo '找不到这个文件';
     exit;
 }
-$stmt = fh_db()->prepare('SELECT filename, mime, size FROM files WHERE id = ?');
+$stmt = fh_db()->prepare('SELECT filename, mime, size, kind, ref_id, created_by FROM files WHERE id = ?');
 $stmt->execute([$id]);
 $row = $stmt->fetch();
 $path = $row ? fh_file_path($id) : null;
-if (!$row || !$path) {
+if (!$row || !$path || !fh_can_read_file($row)) {
     http_response_code(404);
     header('Content-Type: text/plain; charset=utf-8');
     header('Cache-Control: no-store');

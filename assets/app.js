@@ -40,10 +40,29 @@ function setSpace(s) {
   render();
   window.scrollTo(0, 0);
 }
+let kidDock = 'study';
+function kidGroups(u) {
+  const mine = mineTabs(u);
+  const take = (keys) => mine.filter((t) => keys.includes(t.key));
+  return [
+    { key: 'study', label: '学习', items: take(['practice', 'cheer', 'thinking', 'oral', 'language']) },
+    { key: 'play', label: '玩', items: take(['points', 'shop', 'games']) },
+    { key: 'home', label: '家庭', items: PUBLIC_TABS },
+  ];
+}
+function setKidDock(key) {
+  if (!me() || !kidGroups(me()).some((g) => g.key === key)) return;
+  kidDock = key;
+  render();
+}
 function go(key) {
   const inMine = mineTabs(me()).some((t) => t.key === key);
   const inPublic = PUBLIC_TABS.some((t) => t.key === key);
   if (!inMine && !inPublic) return;
+  if (me() && me().role === 'kid') {
+    const hit = kidGroups(me()).find((g) => g.items.some((t) => t.key === key));
+    if (hit) kidDock = hit.key;
+  }
   view.space = inMine ? 'mine' : 'public';
   if (view.tab[view.space] === 'practice' && key !== 'practice' && metro.running) metroStop();
   view.tab[view.space] = key;
@@ -86,7 +105,7 @@ function avatarPickerHtml(u) {
       </div>
     </div>
     <div class="av-pick" role="radiogroup" aria-label="选择头像">
-      ${avatarChoices(u.id).map((e) => `<button type="button" role="radio" aria-checked="${!avatarDraft.photo && avatarDraft.emoji === e}" class="${!avatarDraft.photo && avatarDraft.emoji === e ? 'on' : ''}" style="background:${u.color}" onclick="avatarPick('${e}')">${e}</button>`).join('')}
+      ${avatarChoices(u.id).map((e) => `<button type="button" role="radio" aria-checked="${!avatarDraft.photo && avatarDraft.emoji === e}" class="${!avatarDraft.photo && avatarDraft.emoji === e ? 'on' : ''}" style="background:${u.color}" ${act('avatarPick', e)}>${e}</button>`).join('')}
     </div>
     <label class="field">也可以自己输入一个表情<input id="set-avatar" class="input" maxlength="12" value="${esc(avatarDraft.emoji)}" oninput="avatarType(this.value)"></label>`;
 }
@@ -150,19 +169,20 @@ function openSettings() {
     <p class="tiny">名字、介绍和头像会保存到家里的服务器，其他设备登录后也能看到。</p>
     <div id="av-box" class="stack">${avatarPickerHtml(u)}</div>
     <label class="field">显示名称<input id="set-name" class="input" maxlength="12" value="${esc(u.name)}"></label>
-    <label class="field">登录页介绍<input id="set-tagline" class="input" maxlength="40" value="${esc(u.tagline)}"></label>
+    <label class="field">个人介绍<input id="set-tagline" class="input" maxlength="40" value="${esc(u.tagline)}"></label>
+    <p class="tiny">介绍只在登录之后显示。登录前大家只看到「爸爸」「妈妈」或「孩子」。</p>
     <label class="field">昵称（可选）<input id="set-nick" class="input" maxlength="12" value="${esc(u.nick || '')}"></label>
     <button class="btn primary block" onclick="saveProfileCard()">保存登录卡片</button>
     <h4>修改 PIN</h4>
-    <p class="tiny">先填现在的 PIN，再设一个新的 6 位数字。新 PIN 只会以加密形式存在服务器上。</p>
+    <p class="tiny">先填现在的 PIN，再设一个新的 6 位数字。不要用重复或顺着数的数字。新 PIN 只会以加密形式存在服务器上，其他设备上的登录会退出。</p>
     <input id="set-pin-old" class="input" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="当前 PIN">
     <input id="set-pin-new" class="input mt" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="新的 6 位 PIN">
     <input id="set-pin-2" class="input mt" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="再输入一次新 PIN">
     <button class="btn block mt" onclick="saveProfilePin()">更新 PIN</button>
     <p class="tiny">备份保存在服务器上的家庭数据。旅行附件的文件本体不放进 JSON，它们留在服务器上。请不要把备份文件发给别人。</p>
     <button class="btn block" onclick="exportData()">⬇️ 导出备份（JSON）</button>
-    <label class="btn block">⬆️ 导入备份<input type="file" accept="application/json,.json" class="sr-only" onchange="importData(this)"></label>
-    ${legacy ? '<button class="btn block" onclick="uploadLegacyBrowserData()">把这台浏览器里以前的数据上传到服务器</button>' : ''}
+    ${isParent() ? '<label class="btn block">⬆️ 导入备份<input type="file" accept="application/json,.json" class="sr-only" onchange="importData(this)"></label>' : '<p class="tiny">导入备份要爸爸或妈妈来操作。</p>'}
+    ${legacy && isParent() ? '<button class="btn block" onclick="uploadLegacyBrowserData()">把这台浏览器里以前的数据上传到服务器</button>' : ''}
     <button class="btn block" onclick="closeModal();logout()">🚪 退出登录</button>
   </div>`);
 }
@@ -199,10 +219,11 @@ async function saveProfilePin() {
   if (!/^\d{6}$/.test(cur)) { toast('请输入当前 PIN'); return; }
   if (!/^\d{6}$/.test(next)) { toast('新 PIN 需要是 6 位数字'); return; }
   if (next !== again) { toast('两次输入的新 PIN 不一致'); return; }
+  if (next === cur || pinTooSimple(next)) { toast('这个 PIN 太简单了，请换一组不容易猜到的'); return; }
   try {
     await api('api/pin.php', { method: 'POST', body: JSON.stringify({ current: cur, next }) });
     closeModal();
-    toast('PIN 已更新，下次用新的进入', 'ok');
+    toast('PIN 已更新。其他设备需要重新登录。', 'ok');
   } catch (e) {
     toast(e.message || '没有改成', 'err');
   }
@@ -239,7 +260,7 @@ function importData(input) {
       if (!isPlainObject(data) || !isPlainObject(stateObj) || !stateObj.kids || !stateObj.public) throw new Error('bad');
       if (!confirm('导入会覆盖服务器上的家庭数据，确定吗？')) return;
       stopAllTimers();
-      await api('api/import.php', { method: 'POST', body: JSON.stringify(data) });
+      await api('api/import.php', { method: 'POST', body: JSON.stringify({ ...data, baseRevision: stateRevision }) });
       await loadStateFromServer();
       closeModal();
       render();
@@ -259,7 +280,7 @@ async function uploadLegacyBrowserData() {
     const data = JSON.parse(raw);
     if (!isPlainObject(data) || !data.kids || !data.public) throw new Error('bad');
     stopAllTimers();
-    await api('api/import.php', { method: 'POST', body: JSON.stringify(data) });
+    await api('api/import.php', { method: 'POST', body: JSON.stringify({ ...data, baseRevision: stateRevision }) });
     try { localStorage.removeItem(LEGACY_STORAGE_KEY); } catch (_) { /* 删不掉也不再使用它 */ }
     await loadStateFromServer();
     closeModal();
@@ -288,7 +309,7 @@ function todayLabel() {
 }
 function navItem(t, active, badge) {
   const p = tabParts(t);
-  return `<button class="nav-item ${t.key === active ? 'on' : ''}" onclick="go('${t.key}')" aria-current="${t.key === active ? 'page' : 'false'}">
+  return `<button class="nav-item ${t.key === active ? 'on' : ''}" ${act('go', t.key)} aria-current="${t.key === active ? 'page' : 'false'}">
     <span class="ni-icon">${p.icon}</span><span class="ni-text">${esc(p.text)}</span>${badge ? `<span class="ni-badge">${badge}</span>` : ''}
   </button>`;
 }
@@ -299,10 +320,13 @@ function renderKidShell(u, tab, active) {
   const lv = levelInfo(k.xp);
   const p = tabParts(tab);
   const mine = mineTabs(u);
+  const groups = kidGroups(u);
+  if (!groups.some((g) => g.key === kidDock)) kidDock = 'study';
+  const dock = groups.find((g) => g.key === kidDock) || groups[0];
   return `
   <div class="kid-shell">
     <aside class="side" aria-label="导航">
-      <img class="brand-mark side-brand" src="assets/logo.svg" alt="seven11" width="1800" height="620">
+      <img class="brand-mark side-brand" src="assets/logo.png?v=9" alt="seven11" width="720" height="507">
       <div class="side-me">
         ${avatarHtml(u, 'xl bob')}
         <div class="side-name">${esc(u.name)}${u.nick ? `<small>${esc(u.nick)}</small>` : ''}</div>
@@ -320,8 +344,16 @@ function renderKidShell(u, tab, active) {
         <button class="nav-item small" onclick="logout()"><span class="ni-icon">👋</span><span class="ni-text">退出</span></button>
       </div>
     </aside>
+    <nav class="kid-dock" aria-label="快捷导航">
+      <div class="kid-dock-items">${dock.items.map((t) => navItem(t, active)).join('')}</div>
+      <div class="kid-dock-switch">
+        ${groups.map((g) => `<button type="button" class="${dock.key === g.key ? 'on' : ''}" ${act('setKidDock', g.key)}>${g.label}</button>`).join('')}
+        <button type="button" onclick="openSettings()">设置</button>
+        <button type="button" onclick="logout()">退出</button>
+      </div>
+    </nav>
     <main class="kid-main">
-      <img class="brand-mark page-brand" src="assets/logo.svg" alt="seven11" width="1800" height="620">
+      <img class="brand-mark page-brand" src="assets/logo.png?v=9" alt="seven11" width="720" height="507">
       <div class="home-id">${avatarHtml(u, 'sm')}<div class="grow"><b>${esc(u.name)}</b>${u.tagline ? `<div class="tiny">${esc(u.tagline)}</div>` : ''}</div></div>
       <header class="page-head">
         <span class="ph-icon">${p.icon}</span>
@@ -346,7 +378,7 @@ function renderParentShell(u, tabs, tab, active) {
   return `
   <div class="parent-shell">
     <header class="p-top">
-      <img class="brand-mark p-brand" src="assets/logo.svg" alt="seven11" width="1800" height="620">
+      <img class="brand-mark p-brand" src="assets/logo.png?v=9" alt="seven11" width="720" height="507">
       <div class="p-row">
         ${avatarHtml(u, 'sm')}
         <div class="grow p-hi">${greeting()}，${esc(u.name)}<small>${todayLabel()}</small>${u.tagline ? `<small class="home-bio">${esc(u.tagline)}</small>` : ''}</div>
@@ -387,7 +419,7 @@ function applyTheme() {
   const cls = u ? ['role-' + u.role, 'u-' + u.id] : ['role-none'];
   document.body.className = cls.join(' ');
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', !u ? '#fff4e6' : u.role === 'parent' ? '#f4f5fb' : u.id === 'older' ? '#fff0f6' : '#ecfbf4');
+  if (meta) meta.setAttribute('content', !u ? '#fff7ec' : u.role === 'parent' ? '#fff7ec' : u.id === 'older' ? '#fff0f6' : '#ecfbf4');
 }
 function afterRender() {
   const u = session.userId ? me() : null;
@@ -413,10 +445,10 @@ function afterRender() {
 }
 
 function renderBooting() {
-  return `<div class="login"><img class="login-logo" src="assets/logo.svg" alt="seven11" width="1800" height="620"><p class="muted">正在连接家庭服务器…</p></div>`;
+  return `<div class="login">${LOGO_TAG}<p class="muted">正在连接家庭服务器…</p></div>`;
 }
 function renderBootError() {
-  return `<div class="login"><img class="login-logo" src="assets/logo.svg" alt="seven11" width="1800" height="620"><h1>暂时打不开</h1><p class="sub">${esc(bootError || '连不上服务器')}</p><button class="btn primary" onclick="boot()">再试一次</button></div>`;
+  return `<div class="login">${LOGO_TAG}<h1>暂时打不开</h1><p class="sub">${esc(bootError || '连不上服务器')}</p><button class="btn primary" onclick="boot()">再试一次</button></div>`;
 }
 function render() {
   const root = document.getElementById('app');
@@ -426,7 +458,11 @@ function render() {
   if (typeof destroyFootprintMap === 'function') destroyFootprintMap();
   applyTheme();
   try {
-    root.innerHTML = booting ? renderBooting() : (bootError && !session.userId ? renderBootError() : (session.userId && stateReady ? renderShell() : renderLogin()));
+    const screen = booting ? renderBooting()
+      : (bootError && !session.userId ? renderBootError()
+        : (session.userId && session.mustChangePin ? renderForcePin()
+          : (session.userId && stateReady ? renderShell() : renderLogin())));
+    root.innerHTML = screen;
   } catch (e) {
     console.error(e);
     root.innerHTML = `<div class="wrap"><div class="card mt center"><h3>😵 页面出错了</h3><p class="small muted">${esc(e.message)}</p><button class="btn primary" onclick="location.reload()">重新加载</button> <button class="btn" onclick="logout()">返回登录</button></div></div>`;
@@ -448,17 +484,23 @@ async function boot() {
     const meData = await api('api/me.php');
     publicProfiles = indexProfiles(meData.profiles);
     if (meData.user && USERS[meData.user.id]) {
-      await loadStateFromServer();
       session.userId = meData.user.id;
-      view.tab.mine = person(meData.user.id).defaultTab;
+      session.mustChangePin = !!(meData.user.mustChangePin);
+      if (!session.mustChangePin) {
+        await loadStateFromServer();
+        view.tab.mine = person(meData.user.id).defaultTab;
+      }
     } else {
       session.userId = null;
       stateReady = false;
     }
   } catch (e) {
-    session.userId = null;
-    stateReady = false;
-    bootError = e.status === 401 ? '' : (e.message || '连不上服务器');
+    if (!(session.userId && session.mustChangePin)) {
+      session.userId = null;
+      session.mustChangePin = false;
+      stateReady = false;
+      bootError = e.status === 401 ? '' : (e.message || '连不上服务器');
+    }
   }
   booting = false;
   render();

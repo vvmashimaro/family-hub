@@ -305,9 +305,9 @@ function viewPractice() {
             <div class="row between"><b>${esc(s.name)}</b><span class="small mono">${s.progress === 100 ? '🏅' : ''} ${s.progress}%</span></div>
             <div class="progress ${s.progress === 100 ? 'green' : ''} mt" style="margin-top:6px"><i style="width:${s.progress}%"></i></div>
           </div>
-          <button class="icon-btn" aria-label="进度减少" onclick="songProgress('${s.id}', -10)">−</button>
-          <button class="icon-btn" aria-label="进度增加" onclick="songProgress('${s.id}', 10)">＋</button>
-          <button class="icon-btn" aria-label="删除" onclick="deleteSong('${s.id}')">🗑</button>
+          <button class="icon-btn" aria-label="进度减少" ${act('songProgress', s.id, -10)}>−</button>
+          <button class="icon-btn" aria-label="进度增加" ${act('songProgress', s.id, 10)}>＋</button>
+          <button class="icon-btn" aria-label="删除" ${act('deleteSong', s.id)}>🗑</button>
         </li>`).join('')}</ul>` : `<div class="empty"><span class="e-icon">🎼</span>还没有曲目，加一首正在学的吧</div>`}
       <div class="row mt"><input id="song-name" class="input" placeholder="新曲目，如：小奏鸣曲" onkeydown="if(event.key==='Enter')addSong()"><button class="btn primary" onclick="addSong()">添加</button></div>
     </div>
@@ -316,7 +316,7 @@ function viewPractice() {
       <div class="thumbs">
         <label class="upload-tile"><b>📸</b>拍照<input type="file" accept="image/*" capture="environment" class="sr-only" onchange="handleImageInput(this, 'addSheet')"></label>
         <label class="upload-tile"><b>🖼️</b>从相册选<input type="file" accept="image/*" class="sr-only" onchange="handleImageInput(this, 'addSheet')"></label>
-        ${p.sheets.map((s) => `<div class="thumb"><button style="all:unset;display:block;width:100%;height:100%;cursor:zoom-in" onclick="viewSheet('${s.id}')" aria-label="查看${esc(s.title)}"><img src="${safeImg(s.img)}" alt="${esc(s.title)}"></button><button class="x" aria-label="删除" onclick="deleteSheet('${s.id}')">✕</button></div>`).join('')}
+        ${p.sheets.map((s) => `<div class="thumb"><button style="all:unset;display:block;width:100%;height:100%;cursor:zoom-in" ${act('viewSheet', s.id)} aria-label="查看${esc(s.title)}"><img src="${safeImg(s.img)}" alt="${esc(s.title)}"></button><button class="x" aria-label="删除" ${act('deleteSheet', s.id)}>✕</button></div>`).join('')}
       </div>
       ${p.sheets.length ? '' : '<p class="tiny mt">把老师布置的曲谱拍下来，练琴时点开放大看。</p>'}
     </div>
@@ -434,8 +434,8 @@ function cheerEventRow(ev) {
   return `<li>
     <span class="chip ${ev.kind === 'competition' ? 'red' : 'blue'}">${cheerKindName(ev.kind)}</span>
     <div class="grow"><b>${esc(ev.name)}</b><div class="tiny">${fmtFullDate(ev.date)} ${esc((ev.date || '').slice(11, 16))}${ev.note ? ' · ' + esc(ev.note) : ''}</div></div>
-    <button class="btn sm" onclick="cheerOpenEditor('${ev.id}')">编辑</button>
-    <button class="icon-btn" aria-label="删除" onclick="cheerDelete('${ev.id}')">✕</button>
+    <button class="btn sm" ${act('cheerOpenEditor', ev.id)}>编辑</button>
+    <button class="icon-btn" aria-label="删除" ${act('cheerDelete', ev.id)}>✕</button>
   </li>`;
 }
 function viewCheer() {
@@ -449,7 +449,7 @@ function viewCheer() {
   return `
   <div class="hero purple">
     ${next ? `<div class="row between"><div><div class="small" style="opacity:.85">📣 下一场${cheerKindName(next.kind)}</div><h2>${esc(next.name)}</h2><div class="small" style="opacity:.85">${fmtFullDate(next.date)} ${esc((next.date || '').slice(11, 16))}</div></div>
-      <button class="btn sm" onclick="cheerOpenEditor('${next.id}')">修改</button></div>
+      <button class="btn sm" ${act('cheerOpenEditor', next.id)}>修改</button></div>
       <div class="countdown mt" data-countdown="${esc(next.date)}">${countdownHtml(next.date)}</div>`
       : `<h2>还没有比赛或表演</h2><p class="small" style="opacity:.9">可以自己添加，也可以删掉不需要的场次。</p>`}
   </div>
@@ -466,9 +466,9 @@ function viewCheer() {
       <div class="card-title"><h3>🎒 装备清单</h3><span class="chip ${ready === c.gear.length && c.gear.length ? 'green' : ''}">${ready}/${c.gear.length} 准备好</span></div>
       <div class="progress green"><i style="width:${c.gear.length ? (ready / c.gear.length) * 100 : 0}%"></i></div>
       <ul class="list mt">${c.gear.map((g) => `
-        <li><button class="check ${g.done ? 'on' : ''}" aria-label="勾选" onclick="cheerToggleGear('${g.id}')">${g.done ? '✓' : ''}</button>
-        <span class="grow ${g.done ? 'done-text' : ''}" onclick="cheerToggleGear('${g.id}')">${esc(g.name)}</span>
-        <button class="icon-btn" aria-label="删除" onclick="cheerDelGear('${g.id}')">✕</button></li>`).join('')}</ul>
+        <li><button class="check ${g.done ? 'on' : ''}" aria-label="勾选" ${act('cheerToggleGear', g.id)}>${g.done ? '✓' : ''}</button>
+        <span class="grow ${g.done ? 'done-text' : ''}" ${act('cheerToggleGear', g.id)}>${esc(g.name)}</span>
+        <button class="icon-btn" aria-label="删除" ${act('cheerDelGear', g.id)}>✕</button></li>`).join('')}</ul>
       <div class="row mt"><input id="gear-name" class="input" placeholder="还要带什么？" onkeydown="if(event.key==='Enter')cheerAddGear()"><button class="btn primary" onclick="cheerAddGear()">添加</button></div>
     </div>
     <div class="kid-card">
@@ -484,9 +484,9 @@ function viewCheer() {
       <p class="tiny">名字可以自己加、自己删。这里只记次数，不额外加积分。</p>
       ${c.drills.length ? `<ul class="list">${c.drills.map((d) => `
         <li><div class="grow"><b>${esc(d.name)}</b><div class="tiny">练了 ${d.count || 0} 次</div></div>
-        <button class="btn sm" onclick="drillInc('${d.id}', -1)" aria-label="减少">−</button>
-        <button class="btn sm primary" onclick="drillInc('${d.id}', 1)">+1</button>
-        <button class="icon-btn" aria-label="删除专项" onclick="drillDel('${d.id}')">✕</button></li>`).join('')}</ul>` : '<p class="tiny">还没有专项</p>'}
+        <button class="btn sm" ${act('drillInc', d.id, -1)} aria-label="减少">−</button>
+        <button class="btn sm primary" ${act('drillInc', d.id, 1)}>+1</button>
+        <button class="icon-btn" aria-label="删除专项" ${act('drillDel', d.id)}>✕</button></li>`).join('')}</ul>` : '<p class="tiny">还没有专项</p>'}
       <div class="row mt"><input id="drill-name" class="input" placeholder="新的专项，如：托举" onkeydown="if(event.key==='Enter')drillAdd()"><button class="btn primary" onclick="drillAdd()">添加</button></div>
     </div>
   </div>`;
@@ -538,10 +538,10 @@ function recitePanel() {
     <div class="card-title"><h3>📖 背诵清单</h3><span class="tiny">每背一遍点 "+1"，会背了就打勾</span></div>
     ${list.length ? `<ul class="list">${list.map((r) => `
       <li>
-        <button class="check ${r.done ? 'on' : ''}" aria-label="会背了" onclick="reciteToggle('${r.id}')">${r.done ? '✓' : ''}</button>
+        <button class="check ${r.done ? 'on' : ''}" aria-label="会背了" ${act('reciteToggle', r.id)}>${r.done ? '✓' : ''}</button>
         <div class="grow"><b class="${r.done ? 'done-text' : ''}">${esc(r.title)}</b><div class="tiny">${esc(r.type)} · 背了 ${r.count} 次</div></div>
-        <button class="btn sm" onclick="reciteCount('${r.id}')">+1 遍</button>
-        <button class="icon-btn" aria-label="删除" onclick="reciteDel('${r.id}')">✕</button>
+        <button class="btn sm" ${act('reciteCount', r.id)}>+1 遍</button>
+        <button class="icon-btn" aria-label="删除" ${act('reciteDel', r.id)}>✕</button>
       </li>`).join('')}</ul>` : `<div class="empty"><span class="e-icon">📜</span>清单是空的，添加一首古诗吧</div>`}
     <div class="row wrap-row mt">
       <input id="rc-title" class="input grow" placeholder="如：《春晓》孟浩然" onkeydown="if(event.key==='Enter')reciteAdd()">
@@ -617,9 +617,9 @@ function voucherCard(v, withActions) {
     <span style="font-size:28px">${esc(v.icon)}</span>
     <div class="grow"><b>${esc(v.name)}</b><div class="tiny">${userName(v.kidId) ? esc(userName(v.kidId)) + ' · ' : ''}${v.cost} 积分 · ${fmtDateTime(v.createdAt)}${v.decidedBy ? ` · ${esc(userName(v.decidedBy))}处理` : ''}</div></div>
     ${withActions && v.status === 'pending'
-      ? `<button class="btn sm green" onclick="voucherDecide('${v.id}', true)">批准</button><button class="btn sm red" onclick="voucherDecide('${v.id}', false)">拒绝</button>`
+      ? `<button class="btn sm green" ${act('voucherDecide', v.id, true)}>批准</button><button class="btn sm red" ${act('voucherDecide', v.id, false)}>拒绝</button>`
       : `<span class="chip ${cls}">${label}</span>`}
-    ${!withActions && v.status === 'approved' ? `<button class="btn sm primary" onclick="voucherUse('${v.id}')">我用掉了</button>` : ''}
+    ${!withActions && v.status === 'approved' ? `<button class="btn sm primary" ${act('voucherUse', v.id)}>我用掉了</button>` : ''}
   </li>`;
 }
 function viewShop() {
@@ -633,7 +633,7 @@ function viewShop() {
         <div class="ico">${esc(it.icon)}</div>
         <b>${esc(it.name)}</b>
         <div class="small muted">${it.cost} 积分</div>
-        <button class="kid-btn ${k.points >= it.cost ? 'green' : 'gray'} mt" style="width:100%;font-size:18px;min-height:50px" onclick="shopRedeem('${it.id}')">${k.points >= it.cost ? '兑换' : `差 ${it.cost - k.points}`}</button>
+        <button class="kid-btn ${k.points >= it.cost ? 'green' : 'gray'} mt" style="width:100%;font-size:18px;min-height:50px" ${act('shopRedeem', it.id)}>${k.points >= it.cost ? '兑换' : `差 ${it.cost - k.points}`}</button>
       </div>`).join('') : '<div class="empty" style="grid-column:1/-1"><span class="e-icon">🛍️</span>商店还是空的，请爸爸妈妈上架奖励</div>'}
   </div>
   <div class="card mt">
@@ -773,7 +773,7 @@ function viewLightbot() {
   });
   return `
   <div class="row between mb"><button class="btn" onclick="setGameMode(null)">← 游戏列表</button><b>🤖 机器人点灯</b></div>
-  <div class="pill-tabs no-scrollbar">${LIGHTBOT_LEVELS.map((lv, i) => `<button class="${i === lb.level ? 'on' : ''}" onclick="lbSelect(${i})">${cleared.includes(i) ? '✅ ' : ''}${i + 1}</button>`).join('')}</div>
+  <div class="pill-tabs no-scrollbar">${LIGHTBOT_LEVELS.map((lv, i) => `<button class="${i === lb.level ? 'on' : ''}" ${act('lbSelect', i)}>${cleared.includes(i) ? '✅ ' : ''}${i + 1}</button>`).join('')}</div>
   <div class="grid-2">
     <div class="kid-card">
       <h3 class="center">${esc(L.name)}</h3>
@@ -783,9 +783,9 @@ function viewLightbot() {
     </div>
     <div class="kid-card">
       <h3>我的指令 <span class="tiny">（点一下指令可以删掉）</span></h3>
-      <div class="prog-strip mt">${lb.program.map((c, i) => `<span class="${i === lb.step ? 'run' : ''}" onclick="lbRemove(${i})" title="${LB_CMDS[c][1]}">${LB_CMDS[c][0]}</span>`).join('') || '<span style="background:none;color:var(--muted);width:auto;font-size:14px">点下面的按钮添加指令</span>'}</div>
+      <div class="prog-strip mt">${lb.program.map((c, i) => `<span class="${i === lb.step ? 'run' : ''}" ${act('lbRemove', i)} title="${LB_CMDS[c][1]}">${LB_CMDS[c][0]}</span>`).join('') || '<span style="background:none;color:var(--muted);width:auto;font-size:14px">点下面的按钮添加指令</span>'}</div>
       <div class="grid mt" style="grid-template-columns:repeat(4,1fr);gap:8px">
-        ${Object.keys(LB_CMDS).map((c) => `<button class="kid-btn blue" style="flex-direction:column;gap:0;font-size:22px;padding:6px" onclick="lbAdd('${c}')" ${lb.running ? 'disabled' : ''}>${LB_CMDS[c][0]}<span style="font-size:13px">${LB_CMDS[c][1]}</span></button>`).join('')}
+        ${Object.keys(LB_CMDS).map((c) => `<button class="kid-btn blue" style="flex-direction:column;gap:0;font-size:22px;padding:6px" ${act('lbAdd', c)} ${lb.running ? 'disabled' : ''}>${LB_CMDS[c][0]}<span style="font-size:13px">${LB_CMDS[c][1]}</span></button>`).join('')}
       </div>
       <div class="row mt" style="justify-content:center">
         <button class="kid-btn green" onclick="lbRun()" ${lb.running || !lb.program.length ? 'disabled' : ''}>▶️ 运行</button>
@@ -874,9 +874,9 @@ function viewKlotski() {
       ${best ? `<span class="chip green">最佳 ${formatTime(best.sec)}</span>` : ''}
     </div>
     <div class="kl-board" style="grid-template-columns:repeat(${kl.size},1fr);max-width:${kl.size === 3 ? 300 : 340}px">
-      ${kl.tiles.map((v, i) => v ? `<button class="kl-tile" style="font-size:${kl.size === 3 ? 34 : 26}px" onclick="klTap(${i})">${v}</button>` : `<div class="kl-tile blank"></div>`).join('')}
+      ${kl.tiles.map((v, i) => v ? `<button class="kl-tile" style="font-size:${kl.size === 3 ? 34 : 26}px" ${act('klTap', i)}>${v}</button>` : `<div class="kl-tile blank"></div>`).join('')}
     </div>
     ${kl.solved ? `<h3 class="mt">🎉 排好啦！${kl.moves} 步，用时 ${formatTime(kl.sec)}</h3>` : '<p class="tiny mt">点和空格同一行或同一列的数字，就能把它们滑过去</p>'}
-    <button class="kid-btn mt" onclick="klRestart(${kl.size})">🔀 ${kl.solved ? '再玩一局' : '重新打乱'}</button>
+    <button class="kid-btn mt" ${act('klRestart', kl.size)}>🔀 ${kl.solved ? '再玩一局' : '重新打乱'}</button>
   </div>`;
 }

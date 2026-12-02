@@ -24,7 +24,7 @@ function viewNews() {
   const chName = (k) => (NEWS_CHANNELS.find((c) => c.key === k) || {}).name;
   return `
   <div class="pill-tabs no-scrollbar">
-    ${NEWS_CHANNELS.map((c) => `<button class="${ch === c.key ? 'on' : ''}" onclick="setNewsChannel('${c.key}')">${c.name} <span class="tiny">${c.key === 'all' ? DAILY_NEWS.length : DAILY_NEWS.filter((n) => n.channel === c.key).length}</span></button>`).join('')}
+    ${NEWS_CHANNELS.map((c) => `<button class="${ch === c.key ? 'on' : ''}" ${act('setNewsChannel', c.key)}>${c.name} <span class="tiny">${c.key === 'all' ? DAILY_NEWS.length : DAILY_NEWS.filter((n) => n.channel === c.key).length}</span></button>`).join('')}
   </div>
   <div class="card">
     <div class="card-title"><h3>📰 今日资讯 · ${fmtDate(Date.now())}</h3><span class="tiny">已读 ${P.newsRead.length}/${DAILY_NEWS.length}</span></div>
@@ -35,7 +35,7 @@ function viewNews() {
         <div class="row between"><span class="chip ${n.channel === 'agent' ? 'blue' : n.channel === 'business' ? '' : n.channel === 'opensource' ? 'green' : 'gray'}">${chName(n.channel)}</span><span class="tiny">${esc(n.source)} · ${n.mins} 分钟读完</span></div>
         <h4>${esc(n.title)}</h4>
         <p class="small muted" style="margin:0">${esc(n.summary)}</p>
-        <div class="row mt" style="margin-top:8px"><button class="btn sm" onclick="newsToggle('newsRead', '${n.id}')">${read ? '↩ 标为未读' : '✓ 已读'}</button><button class="btn sm ${star ? 'primary' : ''}" onclick="newsToggle('newsStarred', '${n.id}')">${star ? '★ 已收藏' : '☆ 收藏'}</button></div>
+        <div class="row mt" style="margin-top:8px"><button class="btn sm" ${act('newsToggle', 'newsRead', n.id)}>${read ? '↩ 标为未读' : '✓ 已读'}</button><button class="btn sm ${star ? 'primary' : ''}" ${act('newsToggle', 'newsStarred', n.id)}>${star ? '★ 已收藏' : '☆ 收藏'}</button></div>
       </div>`;
     }).join('') : '<div class="empty">还没有资讯</div>'}
   </div>`;
@@ -122,29 +122,29 @@ function viewStartup() {
       </div>
       <div class="row mt"><input id="lg-note" class="input" placeholder="备注" onkeydown="if(event.key==='Enter')ledgerAdd()"><button class="btn primary" onclick="ledgerAdd()">记一笔</button></div>
     </div>
-    <div class="card mt">${ledger.length ? `<ul class="list">${ledger.map((l) => `<li><span class="chip ${l.type === 'in' ? 'green' : 'red'}">${l.type === 'in' ? '收' : '支'}</span><div class="grow">${l.cat ? `<b>${esc(l.cat)}</b> ` : ''}<span class="small muted">${esc(l.note)}</span><div class="tiny">${esc(l.date)}</div></div><b class="mono" style="color:${l.type === 'in' ? 'var(--green)' : 'var(--red)'}">${l.type === 'in' ? '+' : '−'}${money(l.amount)}</b><button class="icon-btn" aria-label="删除" onclick="ledgerDel('${l.id}')">✕</button></li>`).join('')}</ul>` : '<div class="empty">还没有记账</div>'}</div>`;
+    <div class="card mt">${ledger.length ? `<ul class="list">${ledger.map((l) => `<li><span class="chip ${l.type === 'in' ? 'green' : 'red'}">${l.type === 'in' ? '收' : '支'}</span><div class="grow">${l.cat ? `<b>${esc(l.cat)}</b> ` : ''}<span class="small muted">${esc(l.note)}</span><div class="tiny">${esc(l.date)}</div></div><b class="mono" style="color:${l.type === 'in' ? 'var(--green)' : 'var(--red)'}">${l.type === 'in' ? '+' : '−'}${money(l.amount)}</b><button class="icon-btn" aria-label="删除" ${act('ledgerDel', l.id)}>✕</button></li>`).join('')}</ul>` : '<div class="empty">还没有记账</div>'}</div>`;
   } else if (sec === 'bookmarks') {
     body = `
     <div class="card">
       <div class="grid-2"><input id="bm-title" class="input" placeholder="标题"><input id="bm-url" class="input" placeholder="https://"></div>
       <div class="row mt"><input id="bm-note" class="input" placeholder="备注（可选）" onkeydown="if(event.key==='Enter')bookmarkAdd()"><button class="btn primary" onclick="bookmarkAdd()">收藏</button></div>
     </div>
-    <div class="card mt">${S.bookmarks.length ? `<ul class="list">${S.bookmarks.map((b) => `<li><span style="font-size:22px">🔖</span><div class="grow"><a href="${esc(safeUrl(b.url))}" target="_blank" rel="noopener noreferrer"><b>${esc(b.title)}</b></a><div class="tiny" style="word-break:break-all">${esc(b.url)}${b.note ? ' · ' + esc(b.note) : ''}</div></div><button class="icon-btn" aria-label="删除" onclick="bookmarkDel('${b.id}')">✕</button></li>`).join('')}</ul>` : '<div class="empty">还没有收藏</div>'}</div>`;
+    <div class="card mt">${S.bookmarks.length ? `<ul class="list">${S.bookmarks.map((b) => `<li><span style="font-size:22px">🔖</span><div class="grow"><a href="${esc(safeUrl(b.url))}" target="_blank" rel="noopener noreferrer"><b>${esc(b.title)}</b></a><div class="tiny" style="word-break:break-all">${esc(b.url)}${b.note ? ' · ' + esc(b.note) : ''}</div></div><button class="icon-btn" aria-label="删除" ${act('bookmarkDel', b.id)}>✕</button></li>`).join('')}</ul>` : '<div class="empty">还没有收藏</div>'}</div>`;
   } else {
     body = `
     <div class="card"><textarea id="note-text" class="input" placeholder="灵感、待验证的想法、本周目标…"></textarea><div class="row mt" style="justify-content:flex-end"><button class="btn primary" onclick="noteAdd()">保存笔记</button></div></div>
-    <div class="mt">${S.notes.length ? S.notes.map((n) => `<div class="card mb"><div style="white-space:pre-wrap">${esc(n.text)}</div><div class="row between mt"><span class="tiny">${esc(userName(n.by))} · ${fmtDateTime(n.at)}</span><button class="btn sm ghost" onclick="noteDel('${n.id}')">删除</button></div></div>`).join('') : '<div class="card empty">还没有笔记</div>'}</div>`;
+    <div class="mt">${S.notes.length ? S.notes.map((n) => `<div class="card mb"><div style="white-space:pre-wrap">${esc(n.text)}</div><div class="row between mt"><span class="tiny">${esc(userName(n.by))} · ${fmtDateTime(n.at)}</span><button class="btn sm ghost" ${act('noteDel', n.id)}>删除</button></div></div>`).join('') : '<div class="card empty">还没有笔记</div>'}</div>`;
   }
   return `
   <div class="hero"><div class="small" style="opacity:.85">🚀 ${esc(me().name)}的创业小本本</div><h2>${S.notes.length} 条笔记 · 结余 ${money(inc - out)}</h2><p class="tiny" style="opacity:.85">只显示你自己的笔记、账本和收藏。</p></div>
-  <div class="pill-tabs no-scrollbar mt">${tabs.map(([k, n]) => `<button class="${sec === k ? 'on' : ''}" onclick="setStartupSection('${k}')">${n}</button>`).join('')}</div>
+  <div class="pill-tabs no-scrollbar mt">${tabs.map(([k, n]) => `<button class="${sec === k ? 'on' : ''}" ${act('setStartupSection', k)}>${n}</button>`).join('')}</div>
   ${body}`;
 }
 
 /* ================= 孩子管理 ================= */
 function parentPoints(kidId, delta) {
   if (!requireParent()) return;
-  const reason = val('pr-' + kidId) || (delta > 0 ? '爸妈奖励' : '扣分');
+  const reason = val(fieldId('pr-', kidId)) || (delta > 0 ? '爸妈奖励' : '扣分');
   addPoints(kidId, delta, reason);
   save();
   toast(`${userName(kidId)} ${delta > 0 ? '+' : ''}${delta} 积分`, 'ok');
@@ -152,13 +152,13 @@ function parentPoints(kidId, delta) {
 }
 function parentPiggy(kidId, sign) {
   if (!requireParent()) return;
-  const amount = parseFloat(val('pg-' + kidId));
+  const amount = parseFloat(val(fieldId('pg-', kidId)));
   if (!(amount > 0)) { toast('请输入金额'); return; }
   const k = state.kids[kidId];
   const a = Math.round(amount * 100) / 100;
   if (sign < 0 && a > k.piggy.balance) { toast('存钱罐里没有这么多钱', 'err'); return; }
   k.piggy.balance = Math.round((k.piggy.balance + sign * a) * 100) / 100;
-  k.piggy.logs.unshift({ id: uid('pg'), amount: sign * a, note: val('pgn-' + kidId) || (sign > 0 ? '存入' : '取出'), at: Date.now(), by: session.userId });
+  k.piggy.logs.unshift({ id: uid('pg'), amount: sign * a, note: val(fieldId('pgn-', kidId)) || (sign > 0 ? '存入' : '取出'), at: Date.now(), by: session.userId });
   k.piggy.logs = k.piggy.logs.slice(0, 200);
   save(); render();
 }
@@ -205,11 +205,11 @@ function viewKidsAdmin() {
       return `<div class="card">
         <div class="row">${avatarHtml(u, 'sm')}<div class="grow"><b>${esc(u.name)}</b> <span class="tiny">${u.grade} 年级 · Lv${lv.level} ${lv.title}</span><div class="tiny">今日${esc(k.practice.instrument)} ${formatTime(today)} / ${k.practice.targetMin} 分钟</div></div><span class="points-badge">⭐ ${k.points}</span></div>
         <h4 class="mt">积分</h4>
-        <input id="pr-${id}" class="input mt" placeholder="原因（如：主动收拾房间）">
-        <div class="row wrap-row mt">${[1, 5, 10].map((n) => `<button class="btn sm green" onclick="parentPoints('${id}', ${n})">+${n}</button>`).join('')}${[-5, -10].map((n) => `<button class="btn sm red" onclick="parentPoints('${id}', ${n})">${n}</button>`).join('')}</div>
+        <input id="${fieldId('pr-', id)}" class="input mt" placeholder="原因（如：主动收拾房间）">
+        <div class="row wrap-row mt">${[1, 5, 10].map((n) => `<button class="btn sm green" ${act('parentPoints', id, n)}>+${n}</button>`).join('')}${[-5, -10].map((n) => `<button class="btn sm red" ${act('parentPoints', id, n)}>${n}</button>`).join('')}</div>
         <h4 class="mt">🐷 存钱罐 <span class="small muted">${money(k.piggy.balance)}</span></h4>
-        <div class="row mt"><input id="pg-${id}" class="input" type="number" inputmode="decimal" min="0" step="0.5" placeholder="金额" style="max-width:110px"><input id="pgn-${id}" class="input" placeholder="备注"></div>
-        <div class="row mt"><button class="btn sm green grow" onclick="parentPiggy('${id}', 1)">存入</button><button class="btn sm red grow" onclick="parentPiggy('${id}', -1)">取出</button></div>
+        <div class="row mt"><input id="${fieldId('pg-', id)}" class="input" type="number" inputmode="decimal" min="0" step="0.5" placeholder="金额" style="max-width:110px"><input id="${fieldId('pgn-', id)}" class="input" placeholder="备注"></div>
+        <div class="row mt"><button class="btn sm green grow" ${act('parentPiggy', id, 1)}>存入</button><button class="btn sm red grow" ${act('parentPiggy', id, -1)}>取出</button></div>
         <details class="mt"><summary class="small muted">积分记录（${k.pointLogs.length}）</summary>${logList(k.pointLogs.slice(0, 15), (l) => `${l.delta > 0 ? '+' : ''}${l.delta}`, (l) => l.reason)}</details>
         <details><summary class="small muted">存钱罐记录（${k.piggy.logs.length}）</summary>${logList(k.piggy.logs.slice(0, 15), (l) => `${l.amount > 0 ? '+' : ''}${money(l.amount)}`, (l) => l.note)}</details>
       </div>`;
@@ -217,7 +217,7 @@ function viewKidsAdmin() {
   </div>
   <div class="card mt">
     <div class="card-title"><h3>🛍️ 奖励商店管理</h3></div>
-    ${state.shop.length ? `<ul class="list">${state.shop.map((it) => `<li><span style="font-size:24px">${esc(it.icon)}</span><b class="grow">${esc(it.name)}</b><span class="chip">${it.cost} 积分</span><button class="icon-btn" aria-label="下架" onclick="shopItemDel('${it.id}')">✕</button></li>`).join('')}</ul>` : '<p class="tiny">还没有上架的奖励。</p>'}
+    ${state.shop.length ? `<ul class="list">${state.shop.map((it) => `<li><span style="font-size:24px">${esc(it.icon)}</span><b class="grow">${esc(it.name)}</b><span class="chip">${it.cost} 积分</span><button class="icon-btn" aria-label="下架" ${act('shopItemDel', it.id)}>✕</button></li>`).join('')}</ul>` : '<p class="tiny">还没有上架的奖励。</p>'}
     <div class="row wrap-row mt"><input id="si-icon" class="input" style="width:70px" value="🎁" maxlength="4"><input id="si-name" class="input grow" style="min-width:150px" placeholder="奖励名称"><input id="si-cost" class="input" style="width:100px" type="number" min="1" placeholder="积分"><button class="btn primary" onclick="shopItemAdd()">上架</button></div>
   </div>`;
 }
@@ -236,11 +236,11 @@ function vaultEdit() {
   <p class="tiny">只有登录后的爸爸妈妈能看到这些内容。它们存在家里的服务器上，请不要把备份文件外传。</p>
   <div class="stack">
     <h4>尺码</h4>
-    ${V.sizes.map((z) => `<div class="row"><b style="width:44px">${esc(z.who)}</b><input id="vz-top-${z.id}" class="input" value="${esc(z.top)}" placeholder="上衣"><input id="vz-bottom-${z.id}" class="input" value="${esc(z.bottom)}" placeholder="裤"><input id="vz-shoe-${z.id}" class="input" value="${esc(z.shoe)}" placeholder="鞋"></div>`).join('')}
+    ${V.sizes.map((z) => `<div class="row"><b style="width:44px">${esc(z.who)}</b><input id="${fieldId('vz-top-', z.id)}" class="input" value="${esc(z.top)}" placeholder="上衣"><input id="${fieldId('vz-bottom-', z.id)}" class="input" value="${esc(z.bottom)}" placeholder="裤"><input id="${fieldId('vz-shoe-', z.id)}" class="input" value="${esc(z.shoe)}" placeholder="鞋"></div>`).join('')}
     <h4>网络</h4>
     <div class="grid-2"><label class="field">名称<input id="v-ssid" class="input" value="${esc(V.network.ssid)}"></label><label class="field">密码<input id="v-pass" class="input" value="${esc(V.network.password)}"></label></div>
     <h4>护照到期日</h4>
-    ${V.passports.map((p) => `<label class="field">${esc(p.who)}<input id="vp-${p.id}" type="date" class="input" value="${esc(p.expire)}"></label>`).join('')}
+    ${V.passports.map((p) => `<label class="field">${esc(p.who)}<input id="${fieldId('vp-', p.id)}" type="date" class="input" value="${esc(p.expire)}"></label>`).join('')}
     <h4>电话</h4>
     <div class="grid-2"><input id="v-plabel" class="input" value="${esc(V.phone.label)}"><input id="v-phone" class="input" value="${esc(V.phone.number)}"></div>
     <label class="field">备注<textarea id="v-memo" class="input">${esc(V.memo)}</textarea></label>
@@ -250,9 +250,9 @@ function vaultEdit() {
 function vaultSave() {
   if (!requireParent()) return;
   const V = state.parents.vault;
-  V.sizes.forEach((z) => { z.top = val('vz-top-' + z.id); z.bottom = val('vz-bottom-' + z.id); z.shoe = val('vz-shoe-' + z.id); });
+  V.sizes.forEach((z) => { z.top = val(fieldId('vz-top-', z.id)); z.bottom = val(fieldId('vz-bottom-', z.id)); z.shoe = val(fieldId('vz-shoe-', z.id)); });
   V.network = { ssid: val('v-ssid'), password: val('v-pass') };
-  V.passports.forEach((p) => { p.expire = val('vp-' + p.id) || p.expire; });
+  V.passports.forEach((p) => { p.expire = val(fieldId('vp-', p.id)) || p.expire; });
   V.phone = { label: val('v-plabel'), number: val('v-phone') };
   V.memo = val('v-memo');
   save(); closeModal(); render();

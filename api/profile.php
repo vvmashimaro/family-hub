@@ -3,7 +3,7 @@
 require __DIR__ . '/bootstrap.php';
 
 fh_method('POST');
-$user = fh_require_user();
+$user = fh_require_pin_ready();
 
 $name = fh_clip((string) ($_POST['name'] ?? ''), 12);
 if ($name === '') {
