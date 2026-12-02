@@ -251,8 +251,14 @@ async function api(path, opts = {}) {
     const err = new Error(data.error || (res.status === 401 ? '请先登录' : '请求失败'));
     err.status = res.status;
     err.retryAfter = data.retryAfter || 0;
+    if (res.status === 403 && /PIN/.test(data.error || '') && session.userId) {
+      session.mustChangePin = true;
+      stateReady = false;
+      render();
+    }
     if (res.status === 401 && session.userId && !String(path).includes('login.php')) {
       session.userId = null;
+      session.mustChangePin = false;
       stateReady = false;
       toast('登录已过期，请重新输入 PIN', 'err');
       render();
@@ -271,7 +277,7 @@ async function loadStateFromServer() {
 }
 
 function save() {
-  if (!stateReady || !session.userId) return false;
+  if (!stateReady || !session.userId || session.mustChangePin) return false;
   let payload;
   try { payload = JSON.stringify(stateForServer()); } catch (e) {
     toast('保存失败', 'err');
@@ -293,18 +299,31 @@ function flushSave() {
   saveTimer = null;
   if (!saveDirty) return saveGate;
   saveDirty = false;
-  const payload = JSON.stringify({ state: stateForServer() });
-  const run = () => sendState(payload);
+  const revision = stateRevision;
+  const payload = JSON.stringify({ state: stateForServer(), revision });
+  const run = () => sendState(payload, revision);
   saveGate = saveGate.then(run, run);
   return saveGate;
 }
 
-async function sendState(payload) {
+async function reloadAfterConflict() {
+  saveDirty = false;
+  try {
+    await loadStateFromServer();
+    render();
+  } catch (_) { /* 下次再同步 */ }
+}
+
+async function sendState(payload, revision) {
   try {
     const res = await fetch('api/state.php', {
       method: 'PUT',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'If-Match': '"' + revision + '"',
+      },
       body: payload,
     });
     let data = {};
@@ -313,6 +332,17 @@ async function sendState(payload) {
       session.userId = null;
       stateReady = false;
       toast('登录已过期，请重新输入 PIN', 'err');
+      render();
+      return;
+    }
+    if (res.status === 409) {
+      toast(data.error || '家里有人刚保存过，已换成最新内容', 'err');
+      await reloadAfterConflict();
+      return;
+    }
+    if (res.status === 403 && /PIN/.test(data.error || '')) {
+      saveDirty = false;
+      session.mustChangePin = true;
       render();
       return;
     }
@@ -331,18 +361,20 @@ async function sendState(payload) {
 }
 
 function beaconState() {
-  if (!stateReady || !session.userId) return;
+  if (!stateReady || !session.userId || session.mustChangePin) return;
   if (!saveDirty && !saveTimer) return;
   clearTimeout(saveTimer);
   saveTimer = null;
-  const blob = new Blob([JSON.stringify({ state: stateForServer() })], { type: 'application/json' });
+  const revision = stateRevision;
+  const payload = JSON.stringify({ state: stateForServer(), revision });
+  const blob = new Blob([payload], { type: 'application/json' });
   if (navigator.sendBeacon) navigator.sendBeacon('api/state.php', blob);
   else {
     fetch('api/state.php', {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ state: stateForServer() }),
+      headers: { 'Content-Type': 'application/json', 'If-Match': '"' + revision + '"' },
+      body: payload,
       keepalive: true,
     }).catch(() => {});
   }
@@ -360,6 +392,64 @@ function fileSizeLabel(n) {
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
+/** Ids stored in the family document may only be these characters. */
+function safeId(id) {
+  const s = String(id ?? '');
+  return /^[A-Za-z0-9_-]{1,64}$/.test(s) ? s : '';
+}
+function fieldId(prefix, id) {
+  return String(prefix || '') + safeId(id);
+}
+/** Repeated, sequential, or patterned 6-digit PINs are too easy to guess. */
+function pinTooSimple(pin) {
+  const s = String(pin || '');
+  if (!/^\d{6}$/.test(s)) return true;
+  if (/^(\d)\1{5}$/.test(s)) return true;
+  if ('0123456789'.includes(s) || '9876543210'.includes(s)) return true;
+  if (s[0] === s[2] && s[2] === s[4] && s[1] === s[3] && s[3] === s[5]) return true;
+  if (s.slice(0, 3) === s.slice(3)) return true;
+  if (s[0] === s[1] && s[2] === s[3] && s[4] === s[5]) return true;
+  return false;
+}
+/**
+ * Click actions for stored ids. The id never goes into an inline handler;
+ * a document listener reads data-act / data-args.
+ */
+function act(name, ...args) {
+  if (!/^[A-Za-z][A-Za-z0-9_]{0,40}$/.test(name)) return '';
+  const clean = [];
+  for (const a of args) {
+    if (typeof a === 'number') {
+      if (!Number.isFinite(a)) return '';
+      clean.push(a);
+      continue;
+    }
+    if (typeof a === 'boolean') {
+      clean.push(a);
+      continue;
+    }
+    const s = String(a ?? '');
+    if (s.length > 80 || /[\u0000-\u001F\u007F<>\\`]/.test(s)) return '';
+    clean.push(s);
+  }
+  return `data-act="${name}" data-args="${esc(JSON.stringify(clean))}"`;
+}
+document.addEventListener('click', (e) => {
+  const el = e.target.closest && e.target.closest('[data-act]');
+  if (!el || el.disabled) return;
+  const name = el.getAttribute('data-act') || '';
+  if (!/^[A-Za-z][A-Za-z0-9_]{0,40}$/.test(name)) return;
+  const fn = window[name];
+  if (typeof fn !== 'function') return;
+  let args = [];
+  const raw = el.getAttribute('data-args');
+  if (raw) {
+    try { args = JSON.parse(raw); } catch (_) { return; }
+    if (!Array.isArray(args) || args.length > 4) return;
+    if (args.some((a) => a !== null && !['string', 'number', 'boolean'].includes(typeof a))) return;
+  }
+  fn(...args);
+});
 function safeUrl(u) {
   const s = String(u || '').trim();
   return /^https?:\/\//i.test(s) ? s : '';
@@ -451,10 +541,14 @@ function dtInputValue(s) {
 function person(id) {
   const base = USERS[id];
   if (!base) return null;
-  // 未登录时 state 仍是内置默认档案。登录页要读服务器返回的 publicProfiles，否则改过的头像和介绍不会出现。
+  // 登录前只用通用称呼，不读服务器上的名字、介绍、年级或头像。
+  if (!session.userId) {
+    const label = LOGIN_LABELS[id] || { name: '家人', avatar: '🙂' };
+    return { ...base, name: label.name, avatar: label.avatar, tagline: '', nick: '', photo: '' };
+  }
   const pub = publicProfiles[id];
   const live = state && state.profiles && state.profiles[id];
-  const useLive = !!(session.userId && stateReady && live);
+  const useLive = !!(stateReady && live);
   const p = useLive ? live : (pub || null);
   const photo = p ? (p.photo || (p.photoId ? ('api/file.php?id=' + p.photoId) : '')) : '';
   return {
@@ -569,10 +663,10 @@ const RIPPLE_SEL = '.btn, .kid-btn, .nav-item, .diff-btn, .avatar-btn, .pin-pad 
 document.addEventListener('pointerdown', (e) => {
   const el = e.target.closest && e.target.closest(RIPPLE_SEL);
   if (!el || el.disabled) return;
+  if (reducedMotion()) return;
   if (document.body.classList.contains('role-parent') && navigator.vibrate) {
     try { navigator.vibrate(6); } catch (_) { /* 有的浏览器不允许 */ }
   }
-  if (reducedMotion()) return;
   const r = el.getBoundingClientRect();
   const size = Math.max(r.width, r.height) * 1.6;
   const dot = document.createElement('span');
@@ -708,25 +802,31 @@ async function handleImageInput(input, callbackName, arg) {
 }
 
 /* ================= 登录 ================= */
-let session = { userId: null };
+let session = { userId: null, mustChangePin: false };
 const login = { selected: null, buffer: '', lockUntil: 0, busy: false };
+const LOGIN_LABELS = {
+  dad: { name: '爸爸', avatar: '👨🏻' },
+  mom: { name: '妈妈', avatar: '👩🏻' },
+  older: { name: '孩子', avatar: '👧🏻' },
+  younger: { name: '孩子', avatar: '🧒' },
+};
+const LOGO_TAG = '<img class="login-logo" src="assets/logo.png?v=9" alt="seven11" width="720" height="507">';
 
 function renderLogin() {
   const u = login.selected ? person(login.selected) : null;
   const locked = login.lockUntil > Date.now();
   const wait = locked ? Math.ceil((login.lockUntil - Date.now()) / 1000) : 0;
   return `
-  <div class="login">
+  <div class="login${u ? ' pin-open' : ''}">
     <div class="login-sky" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-    <img class="login-logo" src="assets/logo.svg" alt="seven11" width="1800" height="620">
-    <p class="sub">选一个头像，输入 6 位 PIN</p>
+    ${LOGO_TAG}
+    <p class="sub">选一个人，输入 6 位 PIN</p>
     <div class="avatar-grid">
       ${USER_ORDER.map((id, i) => {
         const x = person(id);
-        return `<button class="avatar-btn ${login.selected === id ? 'on' : ''} ${x.role}" style="--i:${i}" onclick="selectLoginUser('${id}')">
+        return `<button class="avatar-btn ${login.selected === id ? 'on' : ''} ${x.role}" style="--i:${i}" ${act('selectLoginUser', id)}>
           ${avatarHtml(x)}
           <span class="name">${esc(x.name)}</span>
-          <span class="tiny">${esc(x.tagline)}</span>
         </button>`;
       }).join('')}
     </div>
@@ -736,7 +836,7 @@ function renderLogin() {
       <div class="pin-dots" id="pin-dots">${pinDotsHtml()}</div>
       ${locked ? `<p class="chip red" id="lock-msg">尝试次数太多，请 ${wait} 秒后再试</p>` : ''}
       <div class="pin-pad">
-        ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button onclick="pinPress('${n}')" ${locked || login.busy ? 'disabled' : ''}>${n}</button>`).join('')}
+        ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button ${act('pinPress', n)} ${locked || login.busy ? 'disabled' : ''}>${n}</button>`).join('')}
         <button onclick="pinClear()" style="font-size:16px" ${login.busy ? 'disabled' : ''}>清空</button>
         <button onclick="pinPress('0')" ${locked || login.busy ? 'disabled' : ''}>0</button>
         <button onclick="pinBack()" aria-label="删除" ${login.busy ? 'disabled' : ''}>⌫</button>
@@ -780,8 +880,22 @@ async function checkPin() {
   login.busy = true;
   login.buffer = '';
   try {
-    await api('api/login.php', { method: 'POST', body: JSON.stringify({ id, pin }) });
+    const res = await api('api/login.php', { method: 'POST', body: JSON.stringify({ id, pin }) });
     login.lockUntil = 0;
+    const must = !!(res.mustChangePin || (res.user && res.user.mustChangePin));
+    if (must) {
+      session.userId = id;
+      session.mustChangePin = true;
+      stateReady = false;
+      login.selected = null;
+      login.buffer = '';
+      try {
+        const meData = await api('api/me.php');
+        publicProfiles = indexProfiles(meData.profiles);
+      } catch (_) { /* 改 PIN 的页面仍可用通用称呼 */ }
+      render();
+      return;
+    }
     await doLogin(id);
   } catch (e) {
     playError();
@@ -800,9 +914,47 @@ async function checkPin() {
     login.busy = false;
   }
 }
+function renderForcePin() {
+  const u = person(session.userId);
+  return `
+  <div class="login pin-open">
+    <div class="login-sky" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    ${LOGO_TAG}
+    <h1>先换一个 PIN</h1>
+    <p class="sub">${esc(u ? u.name : '')}，请设一个只有自己知道的 6 位数字。不要用重复的数字，也不要用顺着数下去的数字。</p>
+    <div class="pin-box stack">
+      <label class="field">现在的 PIN<input id="force-pin-old" class="input" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password"></label>
+      <label class="field">新的 PIN<input id="force-pin-new" class="input" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></label>
+      <label class="field">再输入一次<input id="force-pin-2" class="input" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></label>
+      <button class="btn primary block" type="button" onclick="submitForcePin()">保存新 PIN</button>
+      <button class="btn block" type="button" onclick="logout()">换一个人登录</button>
+    </div>
+  </div>`;
+}
+async function submitForcePin() {
+  const cur = val('force-pin-old');
+  const next = val('force-pin-new');
+  const again = val('force-pin-2');
+  if (!/^\d{6}$/.test(cur) || !/^\d{6}$/.test(next)) { toast('PIN 需要是 6 位数字'); return; }
+  if (next !== again) { toast('两次输入的新 PIN 不一致'); return; }
+  if (next === cur || pinTooSimple(next)) { toast('这个 PIN 太简单了，请换一组不容易猜到的'); return; }
+  try {
+    await api('api/pin.php', { method: 'POST', body: JSON.stringify({ current: cur, next }) });
+    session.mustChangePin = false;
+    await loadStateFromServer();
+    view.space = 'mine';
+    view.tab = { mine: person(session.userId).defaultTab, public: 'todos' };
+    render();
+    window.scrollTo(0, 0);
+    toast('PIN 已更新。其他设备需要重新登录。', 'ok');
+  } catch (e) {
+    toast(e.message || '没有改成', 'err');
+  }
+}
 async function doLogin(id) {
   login.selected = null;
   login.buffer = '';
+  session.mustChangePin = false;
   await loadStateFromServer();
   session.userId = id;
   view.space = 'mine';
@@ -818,6 +970,7 @@ async function logout() {
   try { await flushSave(); } catch (_) { /* 退出前尽量把改动送上去 */ }
   try { await api('api/logout.php', { method: 'POST', body: '{}' }); } catch (_) { /* 本地仍然退出 */ }
   session.userId = null;
+  session.mustChangePin = false;
   stateReady = false;
   state = clone(DEFAULT_STATE);
   saveDirty = false;

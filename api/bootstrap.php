@@ -12,6 +12,8 @@ const FH_MAX_STATE = 8388608; // 8 MiB of JSON
 const FH_MAX_BODY = 16777216; // 16 MiB HTTP body
 const FH_MAX_TRIP = 8388608; // 8 MiB per trip file
 const FH_MAX_AVATAR = 2097152; // 2 MiB avatar upload
+const FH_QUOTA_BYTES = 268435456; // 256 MiB of avatars and trip files
+const FH_UPLOAD_BURST = 20; // uploads per user per 10 minutes
 
 ini_set('display_errors', '0');
 ini_set('log_errors', '1');
@@ -64,6 +66,18 @@ function fh_config(): array
 
 function fh_fail(int $status, string $error, array $extra = []): void
 {
+    static $inFail = false;
+    if (!$inFail) {
+        $inFail = true;
+        try {
+            $pdo = fh_db();
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+        } catch (Throwable $e) {
+            error_log('family-hub rollback: ' . $e->getMessage());
+        }
+    }
     http_response_code($status);
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
@@ -111,7 +125,37 @@ function fh_db(): PDO
     }
     $pdo->exec("SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci");
     $pdo->exec("SET time_zone = '+00:00'");
+    fh_ensure_columns($pdo);
     return $pdo;
+}
+
+/**
+ * Existing databases created before must_change_pin get the column on the next request.
+ * Accounts still using the install bootstrap PIN are asked to change it; others are not.
+ */
+function fh_ensure_columns(PDO $pdo): void
+{
+    static $done = false;
+    if ($done) {
+        return;
+    }
+    $done = true;
+    try {
+        $has = $pdo->query("SHOW COLUMNS FROM users LIKE 'must_change_pin'")->fetch();
+        if ($has) {
+            return;
+        }
+        $pdo->exec('ALTER TABLE users ADD COLUMN must_change_pin TINYINT NOT NULL DEFAULT 1');
+        $rows = $pdo->query('SELECT id, pin_hash FROM users')->fetchAll();
+        $upd = $pdo->prepare('UPDATE users SET must_change_pin = ? WHERE id = ?');
+        foreach ($rows as $row) {
+            $hash = (string) ($row['pin_hash'] ?? '');
+            $still = $hash !== '' && password_verify('000000', $hash);
+            $upd->execute([$still ? 1 : 0, $row['id']]);
+        }
+    } catch (Throwable $e) {
+        error_log('family-hub schema: ' . $e->getMessage());
+    }
 }
 
 function fh_is_parent(string $id): bool
@@ -372,7 +416,7 @@ function fh_user(): ?array
     }
     $hash = hash('sha256', $token);
     $stmt = fh_db()->prepare(
-        'SELECT s.token_hash, s.user_id, s.expires_at, s.last_seen, u.name, u.tagline, u.avatar, u.nick, u.photo_id
+        'SELECT s.token_hash, s.user_id, s.expires_at, s.last_seen, u.name, u.tagline, u.avatar, u.nick, u.photo_id, u.must_change_pin
          FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?'
     );
     $stmt->execute([$hash]);
@@ -399,6 +443,7 @@ function fh_user(): ?array
         'avatar' => $row['avatar'],
         'nick' => $row['nick'],
         'photo_id' => $row['photo_id'] ?: '',
+        'must_change_pin' => (int) ($row['must_change_pin'] ?? 0) === 1,
     ];
 }
 
@@ -409,6 +454,68 @@ function fh_require_user(): array
         fh_fail(401, '请先登录');
     }
     return $user;
+}
+
+function fh_require_pin_ready(): array
+{
+    $user = fh_require_user();
+    if (!empty($user['must_change_pin'])) {
+        fh_fail(403, '请先修改 PIN');
+    }
+    return $user;
+}
+
+function fh_pin_too_simple(string $pin): bool
+{
+    if (!preg_match('/^\d{6}$/', $pin)) {
+        return true;
+    }
+    if (preg_match('/^(\d)\1{5}$/', $pin)) {
+        return true;
+    }
+    if (str_contains('0123456789', $pin) || str_contains('9876543210', $pin)) {
+        return true;
+    }
+    if ($pin[0] === $pin[2] && $pin[2] === $pin[4] && $pin[1] === $pin[3] && $pin[3] === $pin[5]) {
+        return true;
+    }
+    if (substr($pin, 0, 3) === substr($pin, 3, 3)) {
+        return true;
+    }
+    if ($pin[0] === $pin[1] && $pin[2] === $pin[3] && $pin[4] === $pin[5]) {
+        return true;
+    }
+    return false;
+}
+
+function fh_drop_other_sessions(string $userId): void
+{
+    $token = (string) ($_COOKIE[fh_cookie_name()] ?? '');
+    $hash = preg_match('/^[a-f0-9]{64}$/', $token) ? hash('sha256', $token) : '';
+    fh_db()->prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?')->execute([$userId, $hash]);
+}
+
+/** Generic labels for the login screen. No names, taglines, grades, or photos. */
+function fh_login_profiles(): array
+{
+    $labels = [
+        'older' => ['name' => '孩子', 'avatar' => '👧🏻'],
+        'younger' => ['name' => '孩子', 'avatar' => '🧒'],
+        'mom' => ['name' => '妈妈', 'avatar' => '👩🏻'],
+        'dad' => ['name' => '爸爸', 'avatar' => '👨🏻'],
+    ];
+    $out = [];
+    foreach ($labels as $id => $row) {
+        $out[] = [
+            'id' => $id,
+            'name' => $row['name'],
+            'tagline' => '',
+            'avatar' => $row['avatar'],
+            'nick' => '',
+            'photoId' => '',
+        ];
+    }
+    return $out;
 }
 
 function fh_profiles(bool $includePhotos): array
@@ -473,13 +580,60 @@ function fh_encode_state(array $state): string
     return $json;
 }
 
+function fh_clean_id(string $id): string
+{
+    if (preg_match('/^[A-Za-z0-9_-]{1,64}$/', $id)) {
+        return $id;
+    }
+    return 'id' . substr(hash('sha256', $id), 0, 16);
+}
+
+/** Stored entity ids are limited to a safe alphabet so they cannot break out of markup. */
+function fh_sanitize_ids($node)
+{
+    if (!is_array($node)) {
+        return $node;
+    }
+    $list = array_is_list($node);
+    $out = [];
+    foreach ($node as $k => $v) {
+        if (!$list && $k === 'id') {
+            if (is_int($v)) {
+                $v = fh_clean_id((string) $v);
+            } elseif (is_string($v)) {
+                $v = fh_clean_id($v);
+            } else {
+                $v = fh_clean_id('id');
+            }
+        }
+        $out[$k] = is_array($v) ? fh_sanitize_ids($v) : $v;
+    }
+    return $out;
+}
+
+function fh_redact_private(array $state, string $userId): array
+{
+    if (!isset($state['parents']) || !is_array($state['parents']) || array_is_list($state['parents'])) {
+        return $state;
+    }
+    if (!fh_is_parent($userId)) {
+        unset($state['parents']['vault'], $state['parents']['startupByUser']);
+        return $state;
+    }
+    $books = $state['parents']['startupByUser'] ?? null;
+    $mine = (is_array($books) && isset($books[$userId]) && is_array($books[$userId]))
+        ? $books[$userId]
+        : ['notes' => [], 'ledger' => [], 'bookmarks' => []];
+    $state['parents']['startupByUser'] = [$userId => $mine];
+    return $state;
+}
+
 function fh_state_for_client(array $state, string $userId): array
 {
     unset($state['profiles']);
     $state = fh_strip_secrets($state);
-    if (!fh_is_parent($userId) && isset($state['parents']) && is_array($state['parents'])) {
-        unset($state['parents']['vault']);
-    }
+    $state = fh_sanitize_ids($state);
+    $state = fh_redact_private($state, $userId);
     if ($state === [] || array_is_list($state)) {
         return [];
     }
@@ -487,14 +641,100 @@ function fh_state_for_client(array $state, string $userId): array
 }
 
 /**
- * Replace the family document. Kids cannot overwrite the parent vault.
- * Returns the new revision. Last write wins; the row update is atomic.
+ * Kids cannot write the vault, either parent's startup book, or the other child's record.
+ * A parent can write only their own startup book. The other book and a kid's vault merge stay.
  */
-function fh_save_document(array $state, string $userId): int
+function fh_authorize_state(array $incoming, array $current, string $userId): array
+{
+    $curParents = (isset($current['parents']) && is_array($current['parents']) && !array_is_list($current['parents']))
+        ? $current['parents'] : [];
+    if (!isset($incoming['parents']) || !is_array($incoming['parents']) || array_is_list($incoming['parents'])) {
+        $incoming['parents'] = [];
+    }
+    if (!fh_is_parent($userId)) {
+        if (array_key_exists('vault', $curParents)) {
+            $incoming['parents']['vault'] = $curParents['vault'];
+        } else {
+            unset($incoming['parents']['vault']);
+        }
+        if (array_key_exists('startupByUser', $curParents)) {
+            $incoming['parents']['startupByUser'] = $curParents['startupByUser'];
+        } else {
+            unset($incoming['parents']['startupByUser']);
+        }
+        $curKids = (isset($current['kids']) && is_array($current['kids']) && !array_is_list($current['kids']))
+            ? $current['kids'] : [];
+        if (!isset($incoming['kids']) || !is_array($incoming['kids']) || array_is_list($incoming['kids'])) {
+            $incoming['kids'] = [];
+        }
+        foreach (['older', 'younger'] as $kidId) {
+            if ($kidId === $userId) {
+                continue;
+            }
+            if (array_key_exists($kidId, $curKids)) {
+                $incoming['kids'][$kidId] = $curKids[$kidId];
+            } else {
+                unset($incoming['kids'][$kidId]);
+            }
+        }
+        return $incoming;
+    }
+    $curBooks = (isset($curParents['startupByUser']) && is_array($curParents['startupByUser']) && !array_is_list($curParents['startupByUser']))
+        ? $curParents['startupByUser'] : [];
+    $inBooks = (isset($incoming['parents']['startupByUser']) && is_array($incoming['parents']['startupByUser']) && !array_is_list($incoming['parents']['startupByUser']))
+        ? $incoming['parents']['startupByUser'] : [];
+    $books = [
+        'dad' => (isset($curBooks['dad']) && is_array($curBooks['dad'])) ? $curBooks['dad'] : ['notes' => [], 'ledger' => [], 'bookmarks' => []],
+        'mom' => (isset($curBooks['mom']) && is_array($curBooks['mom'])) ? $curBooks['mom'] : ['notes' => [], 'ledger' => [], 'bookmarks' => []],
+    ];
+    if (isset($inBooks[$userId]) && is_array($inBooks[$userId]) && !array_is_list($inBooks[$userId])) {
+        $books[$userId] = $inBooks[$userId];
+    }
+    $incoming['parents']['startupByUser'] = $books;
+    return $incoming;
+}
+
+function fh_revision_value($value): ?int
+{
+    if (is_int($value) && $value >= 0) {
+        return $value;
+    }
+    if (is_float($value) && $value >= 0 && $value < 4294967295 && floor($value) === $value) {
+        return (int) $value;
+    }
+    if (is_string($value) && preg_match('/^\d{1,10}$/', $value)) {
+        return (int) $value;
+    }
+    return null;
+}
+
+function fh_expected_revision(array $body, string $field = 'revision'): int
+{
+    $fromBody = array_key_exists($field, $body) ? fh_revision_value($body[$field]) : null;
+    $fromHeader = null;
+    $im = trim((string) ($_SERVER['HTTP_IF_MATCH'] ?? ''));
+    if ($im !== '' && preg_match('/^(?:W\/)?"?(\d{1,10})"?$/', $im, $m)) {
+        $fromHeader = (int) $m[1];
+    }
+    if ($fromBody === null && $fromHeader === null) {
+        fh_fail(400, '请刷新页面后再保存');
+    }
+    if ($fromBody !== null && $fromHeader !== null && $fromBody !== $fromHeader) {
+        fh_fail(400, '版本号对不上，请刷新后再试');
+    }
+    return $fromBody !== null ? $fromBody : (int) $fromHeader;
+}
+
+/**
+ * Replace the family document if the caller's revision still matches.
+ * Returns the new revision.
+ */
+function fh_save_document(array $state, string $userId, int $expectedRevision, ?array $profiles = null): int
 {
     if (array_is_list($state)) {
         fh_fail(400, '数据格式不对');
     }
+    $state = fh_sanitize_ids($state);
     $pdo = fh_db();
     $pdo->beginTransaction();
     try {
@@ -504,19 +744,18 @@ function fh_save_document(array $state, string $userId): int
             $pdo->rollBack();
             fh_fail(500, '数据库还没有初始化');
         }
-        $current = fh_decode_state((string) $row['body']);
-        if (!fh_is_parent($userId)) {
-            if (!isset($state['parents']) || !is_array($state['parents'])) {
-                $state['parents'] = [];
-            }
-            if (isset($current['parents']['vault'])) {
-                $state['parents']['vault'] = $current['parents']['vault'];
-            } else {
-                unset($state['parents']['vault']);
-            }
+        $currentRev = (int) $row['revision'];
+        if ($expectedRevision !== $currentRev) {
+            $pdo->rollBack();
+            fh_fail(409, '家里有人刚保存过，请再试一次', ['revision' => $currentRev]);
+        }
+        $current = fh_sanitize_ids(fh_decode_state((string) $row['body']));
+        $state = fh_authorize_state($state, $current, $userId);
+        if ($profiles !== null) {
+            fh_apply_profiles($profiles);
         }
         $json = fh_encode_state($state);
-        $rev = (int) $row['revision'] + 1;
+        $rev = $currentRev + 1;
         $upd = $pdo->prepare('UPDATE documents SET body = ?, revision = ?, updated_at = UTC_TIMESTAMP(), updated_by = ? WHERE id = 1');
         $upd->execute([$json, $rev, $userId]);
         $pdo->commit();
@@ -660,8 +899,70 @@ function fh_sniff_mime(string $tmp, string $filename): string
     return 'application/octet-stream';
 }
 
+function fh_storage_used(): int
+{
+    return (int) fh_db()->query('SELECT COALESCE(SUM(size), 0) FROM files')->fetchColumn();
+}
+
+function fh_upload_blocked(string $userId): bool
+{
+    $stmt = fh_db()->prepare(
+        'SELECT COUNT(*) FROM files WHERE created_by = ? AND created_at > (UTC_TIMESTAMP() - INTERVAL 10 MINUTE)'
+    );
+    $stmt->execute([$userId]);
+    return (int) $stmt->fetchColumn() >= FH_UPLOAD_BURST;
+}
+
+function fh_trip_exists(string $tripId): bool
+{
+    if (!preg_match('/^[A-Za-z0-9_-]{1,64}$/', $tripId)) {
+        return false;
+    }
+    $doc = fh_read_document();
+    $trips = $doc['state']['public']['trips'] ?? null;
+    if (!is_array($trips)) {
+        return false;
+    }
+    foreach ($trips as $trip) {
+        if (is_array($trip) && isset($trip['id']) && (string) $trip['id'] === $tripId) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function fh_can_read_file(array $row): bool
+{
+    $kind = (string) ($row['kind'] ?? '');
+    return $kind === 'avatar' || $kind === 'trip';
+}
+
+function fh_can_delete_file(array $row, array $user): bool
+{
+    $kind = (string) ($row['kind'] ?? '');
+    $owner = (string) ($row['created_by'] ?? '');
+    $ref = (string) ($row['ref_id'] ?? '');
+    if ($kind === 'avatar') {
+        return $ref === $user['id'] || $owner === $user['id'] || fh_is_parent($user['id']);
+    }
+    if ($kind === 'trip') {
+        return fh_is_parent($user['id']) || $owner === $user['id'];
+    }
+    return false;
+}
+
 function fh_insert_file(string $kind, string $refId, string $filename, string $mime, string $userId, string $source, bool $uploaded): array
 {
+    $incoming = @filesize($source);
+    if ($incoming === false) {
+        $incoming = 0;
+    }
+    if (fh_storage_used() + (int) $incoming > FH_QUOTA_BYTES) {
+        fh_fail(413, '家里的附件空间已经用完了，请删掉一些旅行文件后再试');
+    }
+    if (fh_upload_blocked($userId)) {
+        fh_fail(429, '上传太频繁，请过几分钟再试');
+    }
     $id = bin2hex(random_bytes(16));
     $base = fh_data_dir();
     $folder = $base . '/' . substr($id, 0, 2);
@@ -694,8 +995,25 @@ function fh_insert_file(string $kind, string $refId, string $filename, string $m
         'type' => $mime,
         'size' => (int) $size,
         'addedAt' => (int) round(microtime(true) * 1000),
+        'createdBy' => $userId,
     ];
 }
+
+function fh_security_headers(): void
+{
+    header_remove('X-Powered-By');
+    header('X-Content-Type-Options: nosniff');
+    header('X-Frame-Options: DENY');
+    header('Referrer-Policy: strict-origin-when-cross-origin');
+    header('Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+    header("Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+    header('X-Robots-Tag: noindex');
+    if (fh_https()) {
+        header('Strict-Transport-Security: max-age=15552000');
+    }
+}
+
+fh_security_headers();
 
 function fh_delete_file_row(string $id): void
 {

@@ -303,7 +303,7 @@ function viewMemory() {
       <span class="chip green">配成 ${memory.matched}/${MEM_FACES.length} 对</span>
     </div>
     <div class="mem-grid mt">
-      ${memory.cards.map((c) => `<button class="mem-card ${c.up || c.done ? 'up' : ''} ${c.done ? 'done' : ''}" onclick="memoryFlip('${c.id}')" aria-label="${c.up || c.done ? c.face : '翻牌'}">${c.up || c.done ? c.face : '？'}</button>`).join('')}
+      ${memory.cards.map((c) => `<button class="mem-card ${c.up || c.done ? 'up' : ''} ${c.done ? 'done' : ''}" ${act('memoryFlip', c.id)} aria-label="${c.up || c.done ? c.face : '翻牌'}">${c.up || c.done ? c.face : '？'}</button>`).join('')}
     </div>
     ${memory.won ? '<h3 class="mt">🎉 全部配好啦！这个游戏不给积分。</h3>' : '<p class="tiny mt">一次翻两张，图案一样就留在外面。</p>'}
     <button class="btn mt" onclick="memoryNew();render()">再来一局</button>
@@ -435,7 +435,7 @@ function viewSudoku() {
     const n = sudoku.puzzle[r][c];
     const on = sudoku.sel && sudoku.sel[0] === r && sudoku.sel[1] === c;
     const cls = ['sdk-cell', sudoku.given[r][c] ? 'given' : '', on ? 'on' : '', n && sudokuConflict(r, c) ? 'bad' : '', c % 3 === 2 ? 'box-r' : '', r % 3 === 2 ? 'box-b' : ''].filter(Boolean).join(' ');
-    cells.push(`<button class="${cls}" onclick="sudokuSelect(${r},${c})" aria-label="第${r + 1}行第${c + 1}列">${n || ''}</button>`);
+    cells.push(`<button class="${cls}" ${act('sudokuSelect', r, c)} aria-label="第${r + 1}行第${c + 1}列">${n || ''}</button>`);
   }
   return `
   <div class="row between mb"><button class="btn" onclick="setGameMode(null)">← 返回</button><b>数独 · 不计积分</b></div>
@@ -443,7 +443,7 @@ function viewSudoku() {
   <div class="kid-card center mt">
     <div class="sdk-grid">${cells.join('')}</div>
     <div class="sdk-pad mt">
-      ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button class="kid-btn blue" onclick="sudokuPut(${n})">${n}</button>`).join('')}
+      ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button class="kid-btn blue" ${act('sudokuPut', n)}>${n}</button>`).join('')}
       <button class="kid-btn gray" onclick="sudokuPut(0)">擦掉</button>
     </div>
     ${done ? '<h3 class="mt">🎉 解开了。这个游戏不给积分。</h3>' : '<p class="tiny mt">先点一格，再点数字。题目里印好的数字不能改。</p>'}
@@ -553,7 +553,7 @@ function viewMines() {
       text = cell.mine ? '💣' : (cell.near ? String(cell.near) : '');
       if (cell.near) cls += ' n' + cell.near;
     } else if (cell.flag) text = '🚩';
-    cells.push(`<button class="${cls}" onclick="minesClick(${r},${c})" aria-label="${cell.open ? text || '空' : '未翻开'}">${text}</button>`);
+    cells.push(`<button class="${cls}" ${act('minesClick', r, c)} aria-label="${cell.open ? text || '空' : '未翻开'}">${text}</button>`);
   }));
   return `
   <div class="row between mb"><button class="btn" onclick="setGameMode(null)">← 返回</button><b>扫雷 · 不计积分</b></div>

@@ -167,9 +167,9 @@ function tripFilesHtml(t) {
     ${files.length ? `<ul class="list mt">${files.map((f) => `<li>
       <span class="chip">${esc(fileKind(f.type, f.name))}</span>
       <div class="grow"><b>${esc(f.name)}</b><div class="tiny">${esc(fileSizeLabel(f.size))} · ${esc(f.type || '未知类型')}</div></div>
-      <button class="btn sm" onclick="tripFileOpen('${f.id}')">打开</button>
-      <button class="btn sm" onclick="tripFileDownload('${f.id}')">下载</button>
-      <button class="icon-btn" aria-label="删除文件" onclick="tripFileDelete('${f.id}')">✕</button>
+      <button class="btn sm" ${act('tripFileOpen', f.id)}>打开</button>
+      <button class="btn sm" ${act('tripFileDownload', f.id)}>下载</button>
+      ${(isParent() || !f.by || f.by === session.userId) ? `<button class="icon-btn" aria-label="删除文件" ${act('tripFileDelete', f.id)}>✕</button>` : ''}
     </li>`).join('')}</ul>` : '<p class="tiny mt">还没有文件。</p>'}
   </div>`;
 }
@@ -193,7 +193,7 @@ async function tripFileAdd(input) {
     const data = await api('api/upload.php', { method: 'POST', body: fd });
     const meta = data.file;
     if (!meta || !meta.id) throw new Error('上传失败');
-    t.files.push({ id: meta.id, name: meta.name, type: meta.type, size: meta.size, addedAt: meta.addedAt });
+    t.files.push({ id: meta.id, name: meta.name, type: meta.type, size: meta.size, addedAt: meta.addedAt, by: meta.createdBy || session.userId });
     if (!save()) {
       t.files.pop();
       api('api/file.php?id=' + encodeURIComponent(meta.id), { method: 'DELETE' }).catch(() => {});
@@ -271,13 +271,13 @@ function toggleArchivedTodos() {
 }
 function todoRow(t) {
   return `<li>
-    <button class="check ${t.done ? 'on' : ''}" aria-label="完成" onclick="todoToggle('${t.id}')">${t.done ? '✓' : ''}</button>
+    <button class="check ${t.done ? 'on' : ''}" aria-label="完成" ${act('todoToggle', t.id)}>${t.done ? '✓' : ''}</button>
     <div class="grow">
       <div class="${t.done ? 'done-text' : ''}">${esc(t.text)}</div>
       <div class="tiny">${t.assignee ? `👉 ${esc(userName(t.assignee))} · ` : ''}${t.createdBy ? `${esc(userName(t.createdBy))}添加` : ''}${t.done && t.doneBy ? ` · ✓ ${esc(userName(t.doneBy))} 于 ${fmtDateTime(t.doneAt)} 完成` : ''}</div>
     </div>
-    ${t.archived ? `<button class="btn sm" onclick="todoRestore('${t.id}')">恢复</button>` : ''}
-    <button class="icon-btn" aria-label="删除" onclick="todoDelete('${t.id}')">🗑</button>
+    ${t.archived ? `<button class="btn sm" ${act('todoRestore', t.id)}>恢复</button>` : ''}
+    <button class="icon-btn" aria-label="删除" ${act('todoDelete', t.id)}>🗑</button>
   </li>`;
 }
 function viewTodos() {
@@ -342,7 +342,7 @@ function viewPacking() {
       if (!items.length) return '';
       const d = items.filter((p) => p.done).length;
       return `<div class="card"><div class="card-title"><h3>${esc(c)}</h3><span class="chip ${d === items.length ? 'green' : ''}">${d}/${items.length}</span></div>
-        <ul class="list">${items.map((p) => `<li><button class="check ${p.done ? 'on' : ''}" aria-label="装好了" onclick="packToggle('${p.id}')">${p.done ? '✓' : ''}</button><span class="grow ${p.done ? 'done-text' : ''}" onclick="packToggle('${p.id}')">${esc(p.name)}</span><button class="icon-btn" aria-label="删除" onclick="packDel('${p.id}')">✕</button></li>`).join('')}</ul></div>`;
+        <ul class="list">${items.map((p) => `<li><button class="check ${p.done ? 'on' : ''}" aria-label="装好了" ${act('packToggle', p.id)}>${p.done ? '✓' : ''}</button><span class="grow ${p.done ? 'done-text' : ''}" ${act('packToggle', p.id)}>${esc(p.name)}</span><button class="icon-btn" aria-label="删除" ${act('packDel', p.id)}>✕</button></li>`).join('')}</ul></div>`;
     }).join('') || '<div class="card empty"><span class="e-icon">🧳</span>清单是空的</div>'}
   </div>
   ${pk.length ? '<div class="center mt"><button class="btn ghost" onclick="packUncheckAll()">↺ 全部取消勾选</button></div>' : ''}`;
@@ -444,7 +444,7 @@ function viewWheel() {
     </div>
     <div class="card">
       <div class="card-title"><h3>选项 (${opts.length})</h3></div>
-      <div class="row wrap-row">${opts.map((o, i) => `<span class="chip" style="font-size:15px;padding:6px 6px 6px 12px">${esc(o)} <button class="btn ghost sm" style="min-height:28px;padding:0 6px" aria-label="删除" onclick="wheelDel(${i})">✕</button></span>`).join('')}</div>
+      <div class="row wrap-row">${opts.map((o, i) => `<span class="chip" style="font-size:15px;padding:6px 6px 6px 12px">${esc(o)} <button class="btn ghost sm" aria-label="删除" ${act('wheelDel', i)}>✕</button></span>`).join('')}</div>
       <div class="row mt"><input id="wheel-new" class="input" placeholder="添加选项" maxlength="12" onkeydown="if(event.key==='Enter')wheelAdd()"><button class="btn primary" onclick="wheelAdd()">添加</button></div>
       <div class="row wrap-row mt"><span class="tiny">快速模板：</span><button class="btn sm" onclick="wheelPreset('food')">🍜 吃什么</button><button class="btn sm" onclick="wheelPreset('weekend')">🎈 周末去哪</button><button class="btn sm" onclick="wheelPreset('chores')">🧹 家务分配</button></div>
       <div class="card-title mt"><h3>最近结果</h3></div>
@@ -460,7 +460,7 @@ function viewRecipes() {
   return `
   <div class="section-head"><span class="muted">${list.length} 道家常菜</span><button class="btn primary" onclick="recipeNew()">＋ 添加菜谱</button></div>
   ${list.length ? `<div class="grid-3">${list.map((r) => `
-    <button class="card recipe-card" onclick="recipeOpen('${r.id}')">
+    <button class="card recipe-card" ${act('recipeOpen', r.id)}>
       <div class="cover">${safeImg(r.img) ? `<img src="${safeImg(r.img)}" alt="${esc(r.name)}">` : esc(r.icon || '🍲')}</div>
       <div class="body"><b>${esc(r.name)}</b><div class="tiny">${esc(userName(r.by))} · ${esc(r.time || '')}</div>${r.tags ? `<span class="chip mt" style="margin-top:6px">${esc(r.tags)}</span>` : ''}</div>
     </button>`).join('')}</div>` : `<div class="card empty"><span class="e-icon">🍳</span>还没有菜谱，记下家里的拿手菜吧</div>`}`;
@@ -470,13 +470,13 @@ function recipeOpen(id) {
   if (!r) return;
   const canDel = isParent() || r.by === session.userId;
   openModal(`${modalHead(`${esc(r.icon || '🍲')} ${esc(r.name)}`)}
-    ${safeImg(r.img) ? `<img src="${safeImg(r.img)}" alt="${esc(r.name)}" style="width:100%;border-radius:16px;cursor:zoom-in" onclick="recipeImgView('${r.id}')">` : ''}
+    ${safeImg(r.img) ? `<img src="${safeImg(r.img)}" alt="${esc(r.name)}" style="width:100%;border-radius:16px;cursor:zoom-in" ${act('recipeImgView', r.id)}>` : ''}
     <p class="small muted">👩‍🍳 ${esc(userName(r.by))} · ⏱ ${esc(r.time || '—')} ${r.tags ? '· ' + esc(r.tags) : ''}</p>
     <h4>食材</h4>
     <ul>${r.ingredients.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
     <h4>步骤</h4>
     <ol>${r.steps.map((x) => `<li style="margin-bottom:6px">${esc(x)}</li>`).join('')}</ol>
-    ${canDel ? `<button class="btn red block mt" onclick="recipeDelete('${r.id}')">删除这道菜谱</button>` : ''}`);
+    ${canDel ? `<button class="btn red block mt" ${act('recipeDelete', r.id)}>删除这道菜谱</button>` : ''}`);
 }
 function recipeImgView(id) {
   const r = state.public.recipes.find((x) => x.id === id);
@@ -678,7 +678,7 @@ function openCountry(props) {
   });
 }
 function openChinaProvinces() {
-  const buttons = CHINA_PROVINCE_ORDER.map((name) => `<button class="btn" onclick="pickProvince('${name}')">${esc(name)}</button>`).join('');
+  const buttons = CHINA_PROVINCE_ORDER.map((name) => `<button class="btn" ${act('pickProvince', name)}>${esc(name)}</button>`).join('');
   openModal(`${modalHead('🇨🇳 先选省份')}
     <p class="small muted">点一个省、自治区或直辖市，再选城市。香港、澳门、台湾也在名单里。</p>
     <div class="choice-grid">${buttons}</div>`);
@@ -705,7 +705,7 @@ function openCityPicker(picker) {
   openModal(`${modalHead('📍 ' + esc(picker.title))}
     <p class="small muted">${picker.region === 'china' ? '选一个城市，或自己填写。' : '选一个主要城市，或自己填写。'}</p>
     <label class="field">这一处<select id="fp-quick-status" class="input"><option value="visited">📍 去过</option><option value="plan">🚩 计划中</option></select></label>
-    ${cities.length ? `<div class="choice-grid mt">${cities.map((c, i) => `<button class="btn" onclick="choosePlaceCity(${i})">${esc(c.name)}</button>`).join('')}</div>` : '<p class="tiny">这里还没有收录城市，可以直接写一个名字。</p>'}
+    ${cities.length ? `<div class="choice-grid mt">${cities.map((c, i) => `<button class="btn" ${act('choosePlaceCity', i)}>${esc(c.name)}</button>`).join('')}</div>` : '<p class="tiny">这里还没有收录城市，可以直接写一个名字。</p>'}
     <div class="row mt">
       <input id="custom-city" class="input" placeholder="自己填写城市名" maxlength="24">
       <button class="btn primary" onclick="chooseCustomCity()">添加</button>
@@ -787,7 +787,7 @@ function viewMap() {
   <p class="tiny">点国家（中国再点省份）选择城市，也可以自己填写。🏠 ${esc(home.name || '成都（出发地）')}。图钉可以拖动。轮廓来自 Natural Earth（公有领域），用 Leaflet 绘制，不需要密钥，断网也能看。</p>
   <div class="card mt">
     <div class="card-title"><h3>${region === 'china' ? '国内' : '国外'}足迹</h3></div>
-    ${sorted.length ? `<ul class="list">${sorted.map((p) => `<li style="cursor:pointer" onclick="footprintOpen('${p.id}')"><span style="font-size:24px">${p.status === 'plan' ? '🚩' : '📍'}</span><div class="grow"><b>${esc(p.name)}</b><div class="tiny">${fmtFullDate(p.date)} · ${(p.photos || []).length} 张照片${safeUrl(p.album) ? ' · 有相册' : ''}${p.approx ? ' · 位置大约' : ''}</div></div><span class="chip ${p.status === 'plan' ? 'blue' : 'green'}">${p.status === 'plan' ? '计划中' : '去过'}</span></li>`).join('')}</ul>` : '<div class="empty"><span class="e-icon">🗺️</span>在地图上点一个地方，记下你们去过的城市</div>'}
+    ${sorted.length ? `<ul class="list">${sorted.map((p) => `<li style="cursor:pointer" ${act('footprintOpen', p.id)}><span style="font-size:24px">${p.status === 'plan' ? '🚩' : '📍'}</span><div class="grow"><b>${esc(p.name)}</b><div class="tiny">${fmtFullDate(p.date)} · ${(p.photos || []).length} 张照片${safeUrl(p.album) ? ' · 有相册' : ''}${p.approx ? ' · 位置大约' : ''}</div></div><span class="chip ${p.status === 'plan' ? 'blue' : 'green'}">${p.status === 'plan' ? '计划中' : '去过'}</span></li>`).join('')}</ul>` : '<div class="empty"><span class="e-icon">🗺️</span>在地图上点一个地方，记下你们去过的城市</div>'}
   </div>`;
 }
 function footprintForm(id) {
@@ -802,7 +802,7 @@ function footprintForm(id) {
     </div>
     <label class="field">游记 / 备注<textarea id="fp-note" class="input" placeholder="记下好玩的事">${esc(f.note)}</textarea></label>
     <label class="field">相册链接（可选，https://…）<input id="fp-album" class="input" value="${esc(f.album)}" placeholder="https://"></label>
-    <button class="btn primary block" onclick="footprintSave('${id}')">保存</button>
+    <button class="btn primary block" ${act('footprintSave', id)}>保存</button>
   </div>`);
 }
 function footprintSave(id) {
@@ -826,10 +826,10 @@ function footprintOpen(id) {
     ${f.approx ? '<p class="tiny">这个位置是大约标的，可以在地图上拖动图钉。</p>' : ''}
     ${album ? `<p><a href="${esc(album)}" target="_blank" rel="noopener noreferrer">🖼️ 打开相册链接 ↗</a></p>` : ''}
     <div class="thumbs">
-      ${(f.photos || []).map((ph, i) => `<div class="thumb"><button style="all:unset;display:block;width:100%;height:100%;cursor:zoom-in" onclick="footprintPhotoView('${f.id}', ${i})" aria-label="查看照片"><img src="${safeImg(ph)}" alt="${esc(f.name)}"></button><button class="x" aria-label="删除" onclick="footprintPhotoDel('${f.id}', ${i})">✕</button></div>`).join('')}
+      ${(f.photos || []).map((ph, i) => `<div class="thumb"><button style="all:unset;display:block;width:100%;height:100%;cursor:zoom-in" ${act('footprintPhotoView', f.id, i)} aria-label="查看照片"><img src="${safeImg(ph)}" alt="${esc(f.name)}"></button><button class="x" aria-label="删除" ${act('footprintPhotoDel', f.id, i)}>✕</button></div>`).join('')}
       ${(f.photos || []).length < 6 ? `<label class="upload-tile"><b>📷</b>加照片<input type="file" accept="image/*" class="sr-only" onchange="handleImageInput(this, 'footprintPhotoAdd', '${f.id}')"></label>` : ''}
     </div>
-    <div class="row mt"><button class="btn grow" onclick="footprintForm('${f.id}')">✏️ 编辑</button><button class="btn red" onclick="footprintDelete('${f.id}')">删除</button></div>`);
+    <div class="row mt"><button class="btn grow" ${act('footprintForm', f.id)}>✏️ 编辑</button><button class="btn red" ${act('footprintDelete', f.id)}>删除</button></div>`);
 }
 function footprintPhotoView(id, i) {
   const f = state.public.footprints.find((p) => p.id === id);

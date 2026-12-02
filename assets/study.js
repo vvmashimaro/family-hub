@@ -411,7 +411,7 @@ function thinkQuit() {
 function thinkPad() {
   const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '.', '/', '-'];
   return `<div class="num-pad think-pad">
-    ${keys.map((k) => `<button class="kid-btn blue" onclick="thinkKey('${k}')">${k === '-' ? '−' : k}</button>`).join('')}
+    ${keys.map((k) => `<button class="kid-btn blue" ${act('thinkKey', k)}>${k === '-' ? '−' : k}</button>`).join('')}
     <button class="kid-btn gray" onclick="thinkBack()">⌫</button>
     <button class="kid-btn green" onclick="thinkSubmit()">确定</button>
   </div>`;
@@ -440,7 +440,7 @@ function wordSubmit(id) {
   const w = k.thinking.words;
   if (!w.assigned.includes(id) || w.answered[id]) return;
   const p = wordProblem(id);
-  const ok = answersMatch(val('wp-' + id), p.a, p.unit);
+  const ok = answersMatch(val(fieldId('wp-', id)), p.a, p.unit);
   w.answered[id] = { ok };
   if (ok) {
     addPoints(session.userId, 2, '思维应用题答对', 'system');
@@ -461,7 +461,7 @@ function viewThinking() {
       <p class="muted">${esc(thinkGradeName(s.grade))} · ${esc(s.name)} · 错 ${r.mistakes} 题</p>
       <p>${r.passed ? (r.pts ? `积分 +${r.pts}` : '这一关已经拿过积分了') : '答对 4 题就能过关，再试一次吧'}</p>
       <div class="row mt" style="justify-content:center">
-        <button class="kid-btn green" onclick="thinkStart(${s.level})">再挑战</button>
+        <button class="kid-btn green" ${act('thinkStart', s.level)}>再挑战</button>
         <button class="kid-btn gray" onclick="thinkQuit()">返回</button>
       </div>
     </div>`;
@@ -498,12 +498,12 @@ function viewThinking() {
     <h3>🧠 思维闯关</h3>
     <p class="tiny">从一年级闯到六年级，可以随时换年级。每关 ${THINK_QUESTION_COUNT} 题，错不超过 ${THINK_PASS_MAX_WRONG} 题就过关。第一次过关 +5 积分，全对再 +3。</p>
     <div class="pill-tabs no-scrollbar mt">
-      ${THINK_GRADES.map((g) => `<button class="${grade === g.key ? 'on' : ''}" onclick="thinkSelectGrade('${g.key}')">${g.name}</button>`).join('')}
+      ${THINK_GRADES.map((g) => `<button class="${grade === g.key ? 'on' : ''}" ${act('thinkSelectGrade', g.key)}>${g.name}</button>`).join('')}
     </div>
     <div class="diff-grid mt">
       ${levels.map((lv, i) => {
         const stateName = i < cleared ? 'done' : i === cleared ? 'now' : 'lock';
-        return `<button class="diff-btn ${stateName === 'now' ? 'on' : ''}" onclick="thinkStart(${i})"><b>第 ${i + 1} 关</b><span class="tiny">${esc(lv.name)}</span><div class="small">${stateName === 'done' ? '✅ 已过关' : stateName === 'now' ? '👉 当前' : '🔒 未解锁'}</div></button>`;
+        return `<button class="diff-btn ${stateName === 'now' ? 'on' : ''}" ${act('thinkStart', i)}><b>第 ${i + 1} 关</b><span class="tiny">${esc(lv.name)}</span><div class="small">${stateName === 'done' ? '✅ 已过关' : stateName === 'now' ? '👉 当前' : '🔒 未解锁'}</div></button>`;
       }).join('')}
     </div>
   </div>
@@ -516,7 +516,7 @@ function viewThinking() {
         <p><b>${esc(p.q)}</b></p>
         ${ans ? `<div class="chip ${ans.ok ? 'green' : 'red'}">${ans.ok ? '答对了 +2 积分' : '这次没对'}</div>
           <p class="small">${ans.ok ? '' : `答案是 ${esc(p.a)}${p.unit ? ' ' + esc(p.unit) : ''}。`}${esc(p.explain)}</p>`
-          : `<div class="row mt"><input id="wp-${p.id}" class="input" inputmode="decimal" autocomplete="off" placeholder="只填数字${p.unit ? '，单位：' + esc(p.unit) : ''}"><button class="btn primary" onclick="wordSubmit('${p.id}')">检查</button></div>`}
+          : `<div class="row mt"><input id="${fieldId('wp-', p.id)}" class="input" inputmode="decimal" autocomplete="off" placeholder="只填数字${p.unit ? '，单位：' + esc(p.unit) : ''}"><button class="btn primary" ${act('wordSubmit', p.id)}>检查</button></div>`}
       </div>`;
     }).join('') || '<p class="tiny">今天的题目还在准备。</p>'}
   </div>`;
@@ -771,7 +771,7 @@ function viewOral() {
       </div>
       <div class="answer-box" id="oral-input">${esc(s.input)}</div>
       <div class="num-pad oral-pad">
-        ${['7', '8', '9', '4', '5', '6', '1', '2', '3'].map((d) => `<button class="kid-btn blue" onclick="oralKey('${d}')">${d}</button>`).join('')}
+        ${['7', '8', '9', '4', '5', '6', '1', '2', '3'].map((d) => `<button class="kid-btn blue" ${act('oralKey', d)}>${d}</button>`).join('')}
         <button class="kid-btn gray" onclick="oralBack()" aria-label="删除">⌫</button>
         <button class="kid-btn blue" onclick="oralKey('0')">0</button>
         <button class="kid-btn green" onclick="oralSubmit()">确定</button>
@@ -794,17 +794,17 @@ function viewOral() {
     <p class="tiny">先选年级和题型，再定题数，按「开始」计时。10 题以上、错题不超过一成，每天前 ${ORAL_DAILY_AWARDS} 次各 +2 积分。</p>
     <h4 class="mt">① 难度</h4>
     <div class="pill-tabs no-scrollbar">
-      ${[1, 2, 3, 4, 5, 6].map((g) => `<button class="${p.grade === g ? 'on' : ''}" onclick="oralPickGrade(${g})">${THINK_GRADES[g - 1].name}</button>`).join('')}
+      ${[1, 2, 3, 4, 5, 6].map((g) => `<button class="${p.grade === g ? 'on' : ''}" ${act('oralPickGrade', g)}>${THINK_GRADES[g - 1].name}</button>`).join('')}
     </div>
     <div class="diff-grid mt">
       ${sets.map((x) => {
         const b = oralBest(k, x.key);
-        return `<button class="diff-btn ${p.key === x.key ? 'on' : ''}" onclick="oralPickSet('${x.key}')"><b>${esc(x.name)}</b><span class="tiny">${b ? `最快每题 ${oralPer(b).toFixed(1)} 秒` : '还没有纪录'}</span></button>`;
+        return `<button class="diff-btn ${p.key === x.key ? 'on' : ''}" ${act('oralPickSet', x.key)}><b>${esc(x.name)}</b><span class="tiny">${b ? `最快每题 ${oralPer(b).toFixed(1)} 秒` : '还没有纪录'}</span></button>`;
       }).join('')}
     </div>
     <h4 class="mt">② 题数</h4>
     <div class="choice-grid">
-      ${ORAL_COUNT_PRESETS.map((n) => `<button class="btn ${p.count === n ? 'primary' : ''}" onclick="oralPickCount(${n})">${n} 题</button>`).join('')}
+      ${ORAL_COUNT_PRESETS.map((n) => `<button class="btn ${p.count === n ? 'primary' : ''}" ${act('oralPickCount', n)}>${n} 题</button>`).join('')}
     </div>
     <div class="row mt oral-count-row">
       <button class="icon-btn" aria-label="少 5 题" onclick="oralNudge(-5)">−</button>
@@ -968,7 +968,7 @@ function vocabPanel(k, news, reviews) {
       <div class="tiny">${esc(word.ipa)}</div>
       <p>选出正确的中文意思</p>
       <div class="stack">
-        ${vocabUI.choices.map((c) => `<button class="btn block" onclick="vocabAnswer('${c.id}')">${esc(c.zh)}</button>`).join('')}
+        ${vocabUI.choices.map((c) => `<button class="btn block" ${act('vocabAnswer', c.id)}>${esc(c.zh)}</button>`).join('')}
       </div>
     </div>`;
   }
