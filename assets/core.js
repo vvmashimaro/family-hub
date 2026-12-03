@@ -215,10 +215,12 @@ function applyServerState(doc, profiles, revision) {
   const map = indexProfiles(profiles);
   publicProfiles = map;
   next.profiles = {};
-  USER_ORDER.forEach((id) => {
+  const ids = USER_ORDER.slice();
+  Object.keys(map).forEach((id) => { if (memberIdOk(id) && !ids.includes(id)) ids.push(id); });
+  ids.forEach((id) => {
     const row = map[id];
     if (row) next.profiles[id] = profileRecord(row);
-    else {
+    else if (USERS[id]) {
       const u = USERS[id];
       next.profiles[id] = { name: u.name, tagline: u.tagline, avatar: u.avatar, nick: '', photo: '' };
     }
@@ -231,6 +233,10 @@ function stateForServer() {
   const copy = clone(state);
   if (copy.profiles) delete copy.profiles;
   if (!isParent() && copy.parents) delete copy.parents.vault;
+  // 看不到的待办不送回去。服务器会把原件补上，不会因为这次保存被删掉。
+  if (copy.public && Array.isArray(copy.public.todos)) {
+    copy.public.todos = copy.public.todos.filter((t) => todoCanSee(t));
+  }
   return copy;
 }
 
@@ -538,9 +544,75 @@ function dtInputValue(s) {
   const v = String(s || '');
   return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v + 'T00:00' : v;
 }
+function memberIdOk(id) {
+  return typeof id === 'string' && /^[A-Za-z0-9_-]{1,32}$/.test(id);
+}
+function familyMemberIds() {
+  const ids = USER_ORDER.filter((id) => USERS[id]);
+  const add = (id) => { if (memberIdOk(id) && !ids.includes(id)) ids.push(id); };
+  Object.keys(publicProfiles || {}).forEach(add);
+  if (state && state.profiles) Object.keys(state.profiles).forEach(add);
+  const extra = state && state.public && state.public.members;
+  if (Array.isArray(extra)) {
+    extra.forEach((m) => {
+      if (typeof m === 'string') add(m);
+      else if (m && typeof m.id === 'string') add(m.id);
+    });
+  }
+  return ids;
+}
+function memberRecord(id) {
+  const extra = state && state.public && state.public.members;
+  if (!Array.isArray(extra)) return null;
+  for (const m of extra) {
+    if (m && m.id === id) return m;
+  }
+  return null;
+}
+/** 没有 visibleTo，或标成「所有人」，现在和以后的家人都能看到。点名列出的人则保持这份名单。 */
+function todoIsPublic(t) {
+  if (!t || typeof t !== 'object' || !Object.prototype.hasOwnProperty.call(t, 'visibleTo')) return true;
+  const v = t.visibleTo;
+  if (v == null || v === '*' || v === '') return true;
+  if (Array.isArray(v) && v.indexOf('*') !== -1) return true;
+  return false;
+}
+function todoCanSee(t, userId = session.userId) {
+  if (!t || typeof t !== 'object') return false;
+  if (todoIsPublic(t)) return true;
+  if (userId && t.createdBy === userId) return true;
+  return Array.isArray(t.visibleTo) && t.visibleTo.some((id) => id === userId);
+}
+function todoCanEditMeta(t) {
+  return !!(t && todoCanSee(t) && (isParent() || (session.userId && t.createdBy === session.userId)));
+}
+function todoCanDelete(t) {
+  return !!(t && todoCanSee(t) && (isParent() || (session.userId && t.createdBy === session.userId)));
+}
 function person(id) {
   const base = USERS[id];
-  if (!base) return null;
+  if (!base) {
+    if (!session.userId || !memberIdOk(id)) return null;
+    const pub = publicProfiles[id];
+    const live = stateReady && state && state.profiles && state.profiles[id];
+    const mem = memberRecord(id);
+    const p = live || pub || mem;
+    if (!p && !familyMemberIds().includes(id)) return null;
+    const src = p || {};
+    const photo = src.photo || (src.photoId ? ('api/file.php?id=' + src.photoId) : '');
+    return {
+      id,
+      role: 'family',
+      name: src.name || '家人',
+      tagline: src.tagline || '',
+      avatar: src.avatar || '🙂',
+      color: src.color || '#f6e7cf',
+      photo: session.userId ? safeImg(photo) : '',
+      nick: src.nick || '',
+      theme: 'tech',
+      defaultTab: 'news',
+    };
+  }
   // 登录前只用通用称呼，不读服务器上的名字、介绍、年级或头像。
   if (!session.userId) {
     const label = LOGIN_LABELS[id] || { name: '家人', avatar: '🙂' };
@@ -659,7 +731,7 @@ function bumpPoints(delta) {
   document.body.appendChild(fly);
   setTimeout(() => fly.remove(), 1300);
 }
-const RIPPLE_SEL = '.btn, .kid-btn, .nav-item, .diff-btn, .avatar-btn, .pin-pad button, .icon-btn, .pill-tabs button, .segmented button';
+const RIPPLE_SEL = '.btn, .kid-btn, .nav-item, .diff-btn, .avatar-btn, .pin-pad button, .icon-btn, .pill-tabs button, .segmented button, .vis-chip';
 document.addEventListener('pointerdown', (e) => {
   const el = e.target.closest && e.target.closest(RIPPLE_SEL);
   if (!el || el.disabled) return;
@@ -810,7 +882,10 @@ const LOGIN_LABELS = {
   older: { name: '孩子', avatar: '👧🏻' },
   younger: { name: '孩子', avatar: '🧒' },
 };
-const LOGO_TAG = '<img class="login-logo" src="assets/logo.png?v=9" alt="seven11" width="720" height="507">';
+function logoImg(cls) {
+  return `<img class="${cls}" src="assets/logo.png?v=${ASSET_V}" alt="seven11" width="${LOGO_W}" height="${LOGO_H}">`;
+}
+const LOGO_TAG = logoImg('login-logo');
 
 function renderLogin() {
   const u = login.selected ? person(login.selected) : null;
@@ -941,22 +1016,37 @@ async function submitForcePin() {
   try {
     await api('api/pin.php', { method: 'POST', body: JSON.stringify({ current: cur, next }) });
     session.mustChangePin = false;
-    await loadStateFromServer();
+    booting = true;
+    render();
+    await Promise.all([ensureFeatures(), loadStateFromServer()]);
+    booting = false;
     view.space = 'mine';
     view.tab = { mine: person(session.userId).defaultTab, public: 'todos' };
     render();
     window.scrollTo(0, 0);
     toast('PIN 已更新。其他设备需要重新登录。', 'ok');
   } catch (e) {
+    if (booting) { booting = false; render(); }
     toast(e.message || '没有改成', 'err');
   }
 }
 async function doLogin(id) {
   login.selected = null;
   login.buffer = '';
-  session.mustChangePin = false;
-  await loadStateFromServer();
   session.userId = id;
+  session.mustChangePin = false;
+  booting = true;
+  render();
+  try {
+    await Promise.all([ensureFeatures(), loadStateFromServer()]);
+  } catch (e) {
+    booting = false;
+    session.userId = null;
+    stateReady = false;
+    render();
+    throw e;
+  }
+  booting = false;
   view.space = 'mine';
   view.tab = { mine: person(id).defaultTab, public: 'todos' };
   if (state.ui) state.ui.gameMode = null;
@@ -966,7 +1056,7 @@ async function doLogin(id) {
   toast(`欢迎回来，${person(id).name}！`, 'ok');
 }
 async function logout() {
-  stopAllTimers();
+  if (typeof stopAllTimers === 'function') stopAllTimers();
   try { await flushSave(); } catch (_) { /* 退出前尽量把改动送上去 */ }
   try { await api('api/logout.php', { method: 'POST', body: '{}' }); } catch (_) { /* 本地仍然退出 */ }
   session.userId = null;
@@ -991,3 +1081,221 @@ document.addEventListener('keydown', (e) => {
   if (/^\d$/.test(e.key)) pinPress(e.key);
   else if (e.key === 'Backspace') pinBack();
 });
+
+/* ================= 按需加载 ================= */
+const view = { space: 'mine', tab: { mine: null, public: 'todos' } };
+let featuresReady = false;
+let featuresPromise = null;
+let mapAssetsPromise = null;
+const FEATURE_SCRIPTS = [
+  'assets/content.js',
+  'assets/puzzles.js',
+  'assets/kids.js',
+  'assets/study.js',
+  'assets/public.js',
+  'assets/parents.js',
+  'assets/app.js',
+];
+
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.async = false;
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error('页面没有加载出来'));
+    document.body.appendChild(s);
+  });
+}
+function ensureFeatures() {
+  if (featuresReady) return Promise.resolve();
+  if (!featuresPromise) {
+    featuresPromise = (async () => {
+      for (const src of FEATURE_SCRIPTS) await loadScript(src + '?v=' + ASSET_V);
+      featuresReady = true;
+    })().catch((err) => {
+      featuresPromise = null;
+      featuresReady = false;
+      throw err;
+    });
+  }
+  return featuresPromise;
+}
+function ensureMapAssets() {
+  if (typeof L !== 'undefined' && typeof WORLD_FC !== 'undefined') return Promise.resolve();
+  if (!mapAssetsPromise) {
+    mapAssetsPromise = (async () => {
+      if (!document.querySelector('link[data-map-css]')) {
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = 'assets/leaflet/leaflet.css?v=' + ASSET_V;
+        link.setAttribute('data-map-css', '1');
+        document.head.appendChild(link);
+      }
+      if (typeof L === 'undefined') await loadScript('assets/leaflet/leaflet.js?v=' + ASSET_V);
+      if (typeof WORLD_FC === 'undefined') await loadScript('assets/geo.js?v=' + ASSET_V);
+    })().catch((err) => {
+      mapAssetsPromise = null;
+      throw err;
+    });
+  }
+  return mapAssetsPromise;
+}
+
+let booting = true;
+let bootError = '';
+let lastViewKey = '';
+let lastSpace = '';
+const lastPoints = {};
+
+function renderBooting() {
+  const msg = session.userId ? '正在打开家里的页面…' : '正在连接家庭服务器…';
+  return `<div class="login">${LOGO_TAG}<p class="muted">${msg}</p></div>`;
+}
+function renderBootError() {
+  return `<div class="login">${LOGO_TAG}<h1>暂时打不开</h1><p class="sub">${esc(bootError || '连不上服务器')}</p><button class="btn primary" onclick="boot()">再试一次</button></div>`;
+}
+function needsShell() {
+  return !!(session.userId && stateReady && !session.mustChangePin);
+}
+function render() {
+  const root = document.getElementById('app');
+  if (!root) return;
+  const y = window.scrollY;
+  const prevUser = root.getAttribute('data-user');
+  if (typeof destroyFootprintMap === 'function') destroyFootprintMap();
+  applyTheme();
+  try {
+    let screen;
+    if (booting) screen = renderBooting();
+    else if (bootError && !session.userId) screen = renderBootError();
+    else if (session.userId && session.mustChangePin) screen = renderForcePin();
+    else if (needsShell()) {
+      if (!featuresReady || typeof renderShell !== 'function') {
+        screen = renderBooting();
+        ensureFeatures().then(() => { if (needsShell()) render(); }).catch((err) => {
+          booting = false;
+          bootError = err.message || '页面没有加载出来';
+          session.userId = null;
+          stateReady = false;
+          render();
+        });
+      } else screen = renderShell();
+    } else screen = renderLogin();
+    root.innerHTML = screen;
+  } catch (e) {
+    console.error(e);
+    root.innerHTML = `<div class="wrap"><div class="card mt center"><h3>😵 页面出错了</h3><p class="small muted">${esc(e.message)}</p><button class="btn primary" onclick="location.reload()">重新加载</button> <button class="btn" onclick="logout()">返回登录</button></div></div>`;
+  }
+  root.setAttribute('data-user', session.userId || '');
+  if (prevUser === (session.userId || '')) window.scrollTo(0, y);
+  afterRender();
+  if (document.getElementById('fp-map')) {
+    ensureMapAssets().then(() => {
+      if (document.getElementById('fp-map') && typeof initFootprintMap === 'function') initFootprintMap();
+    }).catch(() => toast('地图没有加载出来', 'err'));
+  }
+}
+function applyTheme() {
+  const u = session.userId ? me() : null;
+  const cls = u ? ['role-' + u.role, 'u-' + u.id] : ['role-none'];
+  document.body.className = cls.join(' ');
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', !u ? '#fff7ec' : u.role === 'parent' ? '#fff7ec' : u.id === 'older' ? '#fff0f6' : '#ecfbf4');
+}
+function afterRender() {
+  const u = session.userId ? me() : null;
+  const key = u ? `${u.id}|${view.space}|${view.tab[view.space]}` : 'login';
+  const v = document.getElementById('view');
+  if (key !== lastViewKey) {
+    if (v) v.classList.add('enter');
+    const h = document.querySelector('.page-head, .p-title');
+    if (h) h.classList.add('enter');
+    const lg = document.querySelector('.login');
+    if (lg) lg.classList.add('intro');
+  }
+  const thumb = document.querySelector('.seg-thumb');
+  if (thumb && lastSpace && lastSpace !== view.space && lastViewKey.split('|')[0] === (u && u.id)) thumb.classList.add('moved');
+  lastSpace = view.space;
+  lastViewKey = key;
+  if (u && u.role === 'kid' && typeof kid === 'function') {
+    const pts = kid().points;
+    const prev = lastPoints[u.id];
+    if (prev != null && pts > prev && typeof bumpPoints === 'function') bumpPoints(pts - prev);
+    lastPoints[u.id] = pts;
+  }
+}
+
+async function boot() {
+  booting = true;
+  bootError = '';
+  render();
+  try {
+    const meData = await api('api/me.php');
+    publicProfiles = indexProfiles(meData.profiles);
+    if (meData.user && USERS[meData.user.id]) {
+      session.userId = meData.user.id;
+      session.mustChangePin = !!(meData.user.mustChangePin);
+      if (!session.mustChangePin) {
+        await Promise.all([ensureFeatures(), loadStateFromServer()]);
+        view.tab.mine = person(meData.user.id).defaultTab;
+      }
+    } else {
+      session.userId = null;
+      stateReady = false;
+    }
+  } catch (e) {
+    if (!(session.userId && session.mustChangePin)) {
+      session.userId = null;
+      session.mustChangePin = false;
+      stateReady = false;
+      bootError = e.status === 401 ? '' : (e.message || '连不上服务器');
+    }
+  }
+  booting = false;
+  render();
+}
+
+function init() {
+  boot();
+  window.addEventListener('pagehide', () => {
+    if (typeof practiceTimer !== 'undefined' && practiceTimer.running && typeof practiceTick === 'function') practiceTick();
+    beaconState();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      if (typeof practiceTimer !== 'undefined' && practiceTimer.running && typeof practiceTick === 'function') practiceTick();
+      flushSave();
+      return;
+    }
+    refreshIfNewer();
+  });
+  const updateOnline = () => {
+    let flag = document.getElementById('offline-flag');
+    if (navigator.onLine) { if (flag) flag.remove(); return; }
+    if (!flag) { flag = document.createElement('div'); flag.id = 'offline-flag'; flag.className = 'offline-flag'; flag.textContent = '网络断开了，暂时不能读取或保存家庭数据'; document.body.appendChild(flag); }
+  };
+  window.addEventListener('online', updateOnline);
+  window.addEventListener('offline', updateOnline);
+  updateOnline();
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('Service Worker 注册失败', e));
+  }
+}
+
+async function refreshIfNewer() {
+  if (!session.userId || !stateReady || document.getElementById('modal')) return;
+  try {
+    await flushSave();
+    if (saveDirty) return;
+    const meta = await api('api/state.php?meta=1');
+    if (meta.revision === stateRevision || saveDirty) return;
+    const data = await api('api/state.php');
+    if (saveDirty) return;
+    applyServerState(data.state, data.profiles, data.revision);
+    stateReady = true;
+    render();
+  } catch (_) { /* 下次再同步 */ }
+}
+
+init();

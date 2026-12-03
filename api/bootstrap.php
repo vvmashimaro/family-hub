@@ -69,13 +69,15 @@ function fh_fail(int $status, string $error, array $extra = []): void
     static $inFail = false;
     if (!$inFail) {
         $inFail = true;
-        try {
-            $pdo = fh_db();
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
+        if (is_file(__DIR__ . '/config.php')) {
+            try {
+                $pdo = fh_db();
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+            } catch (Throwable $e) {
+                error_log('family-hub rollback: ' . $e->getMessage());
             }
-        } catch (Throwable $e) {
-            error_log('family-hub rollback: ' . $e->getMessage());
         }
     }
     http_response_code($status);
@@ -520,14 +522,26 @@ function fh_login_profiles(): array
 
 function fh_profiles(bool $includePhotos): array
 {
-    $stmt = fh_db()->query(
-        'SELECT id, name, tagline, avatar, nick, photo_id FROM users ORDER BY FIELD(id, "older", "younger", "mom", "dad")'
-    );
-    $out = [];
+    $stmt = fh_db()->query('SELECT id, name, tagline, avatar, nick, photo_id FROM users');
+    $rows = [];
     foreach ($stmt->fetchAll() as $row) {
-        if (!in_array($row['id'], FH_IDS, true)) {
+        if (!fh_safe_member_id((string) $row['id'])) {
             continue;
         }
+        $rows[] = $row;
+    }
+    usort($rows, function (array $a, array $b): int {
+        $ia = array_search($a['id'], FH_IDS, true);
+        $ib = array_search($b['id'], FH_IDS, true);
+        $ia = $ia === false ? 100 : $ia;
+        $ib = $ib === false ? 100 : $ib;
+        if ($ia !== $ib) {
+            return $ia <=> $ib;
+        }
+        return strcmp((string) $a['id'], (string) $b['id']);
+    });
+    $out = [];
+    foreach ($rows as $row) {
         $out[] = [
             'id' => $row['id'],
             'name' => $row['name'],
@@ -611,6 +625,425 @@ function fh_sanitize_ids($node)
     return $out;
 }
 
+function fh_safe_member_id(string $id): bool
+{
+    return (bool) preg_match('/^[A-Za-z0-9_-]{1,32}$/', $id);
+}
+
+function fh_user_table_ids(): array
+{
+    static $ids = null;
+    if ($ids !== null) {
+        return $ids;
+    }
+    $ids = [];
+    if (!is_file(__DIR__ . '/config.php')) {
+        return $ids;
+    }
+    try {
+        $rows = fh_db()->query('SELECT id FROM users')->fetchAll();
+    } catch (Throwable $e) {
+        error_log('family-hub members: ' . $e->getMessage());
+        return $ids;
+    }
+    foreach ($rows as $row) {
+        $id = (string) ($row['id'] ?? '');
+        if (fh_safe_member_id($id)) {
+            $ids[] = $id;
+        }
+    }
+    return $ids;
+}
+
+/** @param array<int, string> $ids */
+function fh_collect_member_ids(array $state, array $ids): array
+{
+    $profiles = (isset($state['profiles']) && is_array($state['profiles']) && !array_is_list($state['profiles']))
+        ? $state['profiles'] : [];
+    foreach (array_keys($profiles) as $id) {
+        if (is_string($id) && fh_safe_member_id($id) && !in_array($id, $ids, true)) {
+            $ids[] = $id;
+        }
+    }
+    $pub = (isset($state['public']) && is_array($state['public']) && !array_is_list($state['public']))
+        ? $state['public'] : [];
+    $members = $pub['members'] ?? null;
+    if (is_array($members)) {
+        foreach ($members as $member) {
+            $id = is_string($member) ? $member : (is_array($member) ? (string) ($member['id'] ?? '') : '');
+            if (fh_safe_member_id($id) && !in_array($id, $ids, true)) {
+                $ids[] = $id;
+            }
+        }
+    }
+    return $ids;
+}
+
+function fh_family_member_ids(array $current, array $incoming): array
+{
+    $ids = FH_IDS;
+    foreach (fh_user_table_ids() as $id) {
+        if (!in_array($id, $ids, true)) {
+            $ids[] = $id;
+        }
+    }
+    $ids = fh_collect_member_ids($current, $ids);
+    return fh_collect_member_ids($incoming, $ids);
+}
+
+function fh_visibility_is_public($value): bool
+{
+    if ($value === null || $value === '*' || $value === '') {
+        return true;
+    }
+    if (is_array($value)) {
+        foreach ($value as $item) {
+            if ($item === '*') {
+                return true;
+            }
+        }
+        return false;
+    }
+    // 认不出的旧形状按「所有人」处理，避免把原来的待办藏起来。
+    return true;
+}
+
+function fh_todo_is_public(array $todo): bool
+{
+    if (!array_key_exists('visibleTo', $todo)) {
+        return true;
+    }
+    return fh_visibility_is_public($todo['visibleTo']);
+}
+
+function fh_todo_can_see(array $todo, string $userId): bool
+{
+    if (fh_todo_is_public($todo)) {
+        return true;
+    }
+    $by = (isset($todo['createdBy']) && is_string($todo['createdBy'])) ? $todo['createdBy'] : '';
+    if ($by !== '' && $by === $userId) {
+        return true;
+    }
+    $vis = $todo['visibleTo'] ?? null;
+    if (!is_array($vis)) {
+        return false;
+    }
+    foreach ($vis as $id) {
+        if (is_string($id) && $id === $userId) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function fh_todo_can_edit_meta(array $todo, string $userId): bool
+{
+    if (!fh_todo_can_see($todo, $userId)) {
+        return false;
+    }
+    $by = (isset($todo['createdBy']) && is_string($todo['createdBy'])) ? $todo['createdBy'] : '';
+    return fh_is_parent($userId) || ($by !== '' && $by === $userId);
+}
+
+function fh_todo_can_delete(array $todo, string $userId): bool
+{
+    return fh_todo_can_edit_meta($todo, $userId);
+}
+
+function fh_todo_id(array $todo): string
+{
+    $id = $todo['id'] ?? '';
+    if (!is_string($id) && !is_int($id)) {
+        return '';
+    }
+    $id = (string) $id;
+    if (!preg_match('/^[A-Za-z0-9_-]{1,64}$/', $id)) {
+        return '';
+    }
+    return $id;
+}
+
+function fh_todo_flag($value): bool
+{
+    return $value === true || $value === 1 || $value === '1';
+}
+
+function fh_todo_text($value): string
+{
+    return is_string($value) ? $value : '';
+}
+
+/** @param array<int, string> $allowed */
+function fh_normalize_visible_list($value, array $allowed): array
+{
+    $out = [];
+    if (!is_array($value)) {
+        return $out;
+    }
+    foreach ($value as $id) {
+        if (!is_string($id) || $id === '*' || !in_array($id, $allowed, true) || in_array($id, $out, true)) {
+            continue;
+        }
+        $out[] = $id;
+    }
+    return $out;
+}
+
+/** @return array<int, string>|null null means visible to everyone, including members added later */
+function fh_visible_ids(array $todo): ?array
+{
+    if (fh_todo_is_public($todo)) {
+        return null;
+    }
+    $ids = fh_normalize_visible_list($todo['visibleTo'] ?? [], array_values(array_filter(
+        is_array($todo['visibleTo'] ?? null) ? $todo['visibleTo'] : [],
+        'is_string'
+    )));
+    sort($ids);
+    return $ids;
+}
+
+function fh_visibility_same(array $current, array $incoming): bool
+{
+    $cur = fh_visible_ids($current);
+    $inTodo = $incoming;
+    if (!array_key_exists('visibleTo', $incoming)) {
+        $inTodo = [];
+    }
+    $in = fh_visible_ids($inTodo);
+    return $cur === $in;
+}
+
+function fh_todo_assignee($value, array $members, string $previous): string
+{
+    $s = is_string($value) ? $value : '';
+    if ($s === '' || in_array($s, $members, true) || $s === $previous) {
+        return $s;
+    }
+    return '';
+}
+
+function fh_canon($value)
+{
+    if (!is_array($value)) {
+        return $value;
+    }
+    if (array_is_list($value)) {
+        return array_map('fh_canon', $value);
+    }
+    ksort($value);
+    $out = [];
+    foreach ($value as $k => $item) {
+        $out[$k] = fh_canon($item);
+    }
+    return $out;
+}
+
+function fh_todo_same(array $a, array $b): bool
+{
+    return json_encode(fh_canon($a), JSON_UNESCAPED_UNICODE) === json_encode(fh_canon($b), JSON_UNESCAPED_UNICODE);
+}
+
+/**
+ * @param array<int, string> $members
+ * @return array<string, mixed>
+ */
+function fh_todo_apply(?array $current, array $incoming, string $userId, array $members, bool $isNew): array
+{
+    if ($isNew || $current === null) {
+        $text = fh_clip(fh_todo_text($incoming['text'] ?? ''), 500);
+        if ($text === '') {
+            fh_fail(400, '待办要写一点内容');
+        }
+        $id = fh_todo_id($incoming);
+        if ($id === '') {
+            fh_fail(400, '这条待办格式不对');
+        }
+        $now = (int) round(microtime(true) * 1000);
+        $todo = [
+            'id' => $id,
+            'text' => $text,
+            'assignee' => fh_todo_assignee($incoming['assignee'] ?? '', $members, ''),
+            'createdBy' => $userId,
+            'createdAt' => $now,
+            'done' => fh_todo_flag($incoming['done'] ?? false),
+            'archived' => fh_todo_flag($incoming['archived'] ?? false),
+        ];
+        if ($todo['done']) {
+            $todo['doneBy'] = $userId;
+            $todo['doneAt'] = $now;
+        }
+        if (array_key_exists('visibleTo', $incoming) && !fh_visibility_is_public($incoming['visibleTo'])) {
+            $todo['visibleTo'] = fh_normalize_visible_list($incoming['visibleTo'], $members);
+        }
+        return $todo;
+    }
+
+    $canMeta = fh_todo_can_edit_meta($current, $userId);
+    $next = $current;
+    $curBy = (isset($current['createdBy']) && is_string($current['createdBy'])) ? $current['createdBy'] : '';
+    if (isset($incoming['createdBy']) && is_string($incoming['createdBy']) && $incoming['createdBy'] !== $curBy) {
+        fh_fail(403, '这条待办你不能改');
+    }
+    if ($canMeta) {
+        $text = fh_clip(fh_todo_text($incoming['text'] ?? ''), 500);
+        if ($text === '') {
+            fh_fail(400, '待办要写一点内容');
+        }
+        $next['text'] = $text;
+        $prevAssignee = (isset($current['assignee']) && is_string($current['assignee'])) ? $current['assignee'] : '';
+        $next['assignee'] = fh_todo_assignee($incoming['assignee'] ?? '', $members, $prevAssignee);
+        $allowed = $members;
+        if (isset($current['visibleTo']) && is_array($current['visibleTo'])) {
+            foreach ($current['visibleTo'] as $id) {
+                if (is_string($id) && fh_safe_member_id($id) && !in_array($id, $allowed, true)) {
+                    $allowed[] = $id;
+                }
+            }
+        }
+        if (!array_key_exists('visibleTo', $incoming) || fh_visibility_is_public($incoming['visibleTo'])) {
+            unset($next['visibleTo']);
+        } else {
+            $next['visibleTo'] = fh_normalize_visible_list($incoming['visibleTo'], $allowed);
+        }
+    } else {
+        if (fh_todo_text($incoming['text'] ?? '') !== fh_todo_text($current['text'] ?? '')) {
+            fh_fail(403, '这条待办你不能改');
+        }
+        $inAssignee = (isset($incoming['assignee']) && is_string($incoming['assignee'])) ? $incoming['assignee'] : '';
+        $curAssignee = (isset($current['assignee']) && is_string($current['assignee'])) ? $current['assignee'] : '';
+        if ($inAssignee !== $curAssignee) {
+            fh_fail(403, '这条待办你不能改');
+        }
+        if (!fh_visibility_same($current, $incoming)) {
+            fh_fail(403, '这条待办你不能改');
+        }
+    }
+
+    $wasDone = fh_todo_flag($current['done'] ?? false);
+    $nowDone = array_key_exists('done', $incoming) ? fh_todo_flag($incoming['done']) : $wasDone;
+    if ($nowDone !== $wasDone) {
+        $next['done'] = $nowDone;
+        if ($nowDone) {
+            $next['doneBy'] = $userId;
+            $next['doneAt'] = (int) round(microtime(true) * 1000);
+        } else {
+            unset($next['doneBy'], $next['doneAt']);
+        }
+    } elseif ($wasDone) {
+        $inBy = (isset($incoming['doneBy']) && is_string($incoming['doneBy'])) ? $incoming['doneBy'] : '';
+        $curDoneBy = (isset($current['doneBy']) && is_string($current['doneBy'])) ? $current['doneBy'] : '';
+        if ($inBy !== '' && $inBy !== $curDoneBy) {
+            fh_fail(403, '这条待办你不能改');
+        }
+    }
+    if (array_key_exists('archived', $incoming)) {
+        $next['archived'] = fh_todo_flag($incoming['archived']);
+    }
+    $next['id'] = fh_todo_id($current);
+    return $next;
+}
+
+/**
+ * Hide todos this person cannot see, keep the ones they cannot see from being
+ * deleted by omission, and reject edits or deletes they are not allowed to make.
+ *
+ * @param array<int, string> $members
+ * @return list<array<string, mixed>>
+ */
+function fh_authorize_todos($incoming, $current, string $userId, array $members): array
+{
+    $curList = [];
+    if (is_array($current)) {
+        foreach ($current as $todo) {
+            if (is_array($todo)) {
+                $curList[] = $todo;
+            }
+        }
+    }
+    if (!is_array($incoming) || !array_is_list($incoming)) {
+        return $curList;
+    }
+
+    $curById = [];
+    foreach ($curList as $i => $todo) {
+        $id = fh_todo_id($todo);
+        if ($id !== '' && !isset($curById[$id])) {
+            $curById[$id] = $i;
+        }
+    }
+    $hiddenAt = [];
+    foreach ($curList as $i => $todo) {
+        if (!fh_todo_can_see($todo, $userId)) {
+            $hiddenAt[$i] = $todo;
+        }
+    }
+
+    $used = [];
+    $visibleOut = [];
+    foreach ($incoming as $raw) {
+        if (!is_array($raw)) {
+            continue;
+        }
+        $id = fh_todo_id($raw);
+        if ($id === '' || isset($used[$id])) {
+            continue;
+        }
+        $used[$id] = true;
+        if (isset($curById[$id])) {
+            $cur = $curList[$curById[$id]];
+            if (!fh_todo_can_see($cur, $userId)) {
+                if (!fh_todo_same($raw, $cur)) {
+                    fh_fail(403, '这条待办你不能改');
+                }
+                continue;
+            }
+            $visibleOut[] = fh_todo_apply($cur, $raw, $userId, $members, false);
+            continue;
+        }
+        $visibleOut[] = fh_todo_apply(null, $raw, $userId, $members, true);
+    }
+
+    foreach ($curList as $todo) {
+        if (!fh_todo_can_see($todo, $userId)) {
+            continue;
+        }
+        $id = fh_todo_id($todo);
+        if ($id === '' || isset($used[$id])) {
+            continue;
+        }
+        if (!fh_todo_can_delete($todo, $userId)) {
+            fh_fail(403, '这条待办你不能删');
+        }
+    }
+
+    $result = $visibleOut;
+    foreach ($hiddenAt as $i => $todo) {
+        array_splice($result, min((int) $i, count($result)), 0, [$todo]);
+    }
+    return array_values($result);
+}
+
+function fh_redact_todos(array $state, string $userId): array
+{
+    if (!isset($state['public']) || !is_array($state['public']) || array_is_list($state['public'])) {
+        return $state;
+    }
+    $todos = $state['public']['todos'] ?? null;
+    if (!is_array($todos)) {
+        return $state;
+    }
+    $kept = [];
+    foreach ($todos as $todo) {
+        if (is_array($todo) && fh_todo_can_see($todo, $userId)) {
+            $kept[] = $todo;
+        }
+    }
+    $state['public']['todos'] = $kept;
+    return $state;
+}
+
 function fh_redact_private(array $state, string $userId): array
 {
     if (!isset($state['parents']) || !is_array($state['parents']) || array_is_list($state['parents'])) {
@@ -634,6 +1067,7 @@ function fh_state_for_client(array $state, string $userId): array
     $state = fh_strip_secrets($state);
     $state = fh_sanitize_ids($state);
     $state = fh_redact_private($state, $userId);
+    $state = fh_redact_todos($state, $userId);
     if ($state === [] || array_is_list($state)) {
         return [];
     }
@@ -643,6 +1077,8 @@ function fh_state_for_client(array $state, string $userId): array
 /**
  * Kids cannot write the vault, either parent's startup book, or the other child's record.
  * A parent can write only their own startup book. The other book and a kid's vault merge stay.
+ * Todos the caller cannot see are left as stored. Changing or deleting one they cannot
+ * see, or deleting one they can see but do not own (unless they are a parent), is rejected.
  */
 function fh_authorize_state(array $incoming, array $current, string $userId): array
 {
@@ -677,20 +1113,31 @@ function fh_authorize_state(array $incoming, array $current, string $userId): ar
                 unset($incoming['kids'][$kidId]);
             }
         }
-        return $incoming;
+    } else {
+        $curBooks = (isset($curParents['startupByUser']) && is_array($curParents['startupByUser']) && !array_is_list($curParents['startupByUser']))
+            ? $curParents['startupByUser'] : [];
+        $inBooks = (isset($incoming['parents']['startupByUser']) && is_array($incoming['parents']['startupByUser']) && !array_is_list($incoming['parents']['startupByUser']))
+            ? $incoming['parents']['startupByUser'] : [];
+        $books = [
+            'dad' => (isset($curBooks['dad']) && is_array($curBooks['dad'])) ? $curBooks['dad'] : ['notes' => [], 'ledger' => [], 'bookmarks' => []],
+            'mom' => (isset($curBooks['mom']) && is_array($curBooks['mom'])) ? $curBooks['mom'] : ['notes' => [], 'ledger' => [], 'bookmarks' => []],
+        ];
+        if (isset($inBooks[$userId]) && is_array($inBooks[$userId]) && !array_is_list($inBooks[$userId])) {
+            $books[$userId] = $inBooks[$userId];
+        }
+        $incoming['parents']['startupByUser'] = $books;
     }
-    $curBooks = (isset($curParents['startupByUser']) && is_array($curParents['startupByUser']) && !array_is_list($curParents['startupByUser']))
-        ? $curParents['startupByUser'] : [];
-    $inBooks = (isset($incoming['parents']['startupByUser']) && is_array($incoming['parents']['startupByUser']) && !array_is_list($incoming['parents']['startupByUser']))
-        ? $incoming['parents']['startupByUser'] : [];
-    $books = [
-        'dad' => (isset($curBooks['dad']) && is_array($curBooks['dad'])) ? $curBooks['dad'] : ['notes' => [], 'ledger' => [], 'bookmarks' => []],
-        'mom' => (isset($curBooks['mom']) && is_array($curBooks['mom'])) ? $curBooks['mom'] : ['notes' => [], 'ledger' => [], 'bookmarks' => []],
-    ];
-    if (isset($inBooks[$userId]) && is_array($inBooks[$userId]) && !array_is_list($inBooks[$userId])) {
-        $books[$userId] = $inBooks[$userId];
+    if (!isset($incoming['public']) || !is_array($incoming['public']) || array_is_list($incoming['public'])) {
+        $incoming['public'] = [];
     }
-    $incoming['parents']['startupByUser'] = $books;
+    $curPublic = (isset($current['public']) && is_array($current['public']) && !array_is_list($current['public']))
+        ? $current['public'] : [];
+    $incoming['public']['todos'] = fh_authorize_todos(
+        $incoming['public']['todos'] ?? null,
+        $curPublic['todos'] ?? null,
+        $userId,
+        fh_family_member_ids($current, $incoming)
+    );
     return $incoming;
 }
 
@@ -1064,7 +1511,7 @@ function fh_normalize_profiles($profiles): array
             continue;
         }
         $id = isset($row['id']) && is_string($row['id']) ? $row['id'] : (is_string($key) ? $key : '');
-        if (!in_array($id, FH_IDS, true)) {
+        if (!fh_safe_member_id($id)) {
             continue;
         }
         $out[$id] = $row;
@@ -1119,7 +1566,7 @@ function fh_profile_export(): array
     $fileStmt = fh_db()->prepare('SELECT mime FROM files WHERE id = ? AND kind = "avatar"');
     $out = [];
     foreach ($rows as $row) {
-        if (!in_array($row['id'], FH_IDS, true)) {
+        if (!fh_safe_member_id((string) $row['id'])) {
             continue;
         }
         $photo = '';

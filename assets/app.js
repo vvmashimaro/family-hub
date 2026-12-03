@@ -1,7 +1,5 @@
 'use strict';
 
-const view = { space: 'mine', tab: { mine: null, public: 'todos' } };
-
 const PUBLIC_TABS = [
   { key: 'todos', label: '✅ 待办', render: () => viewTodos() },
   { key: 'wheel', label: '🎡 转盘', render: () => viewWheel() },
@@ -326,7 +324,7 @@ function renderKidShell(u, tab, active) {
   return `
   <div class="kid-shell">
     <aside class="side" aria-label="导航">
-      <img class="brand-mark side-brand" src="assets/logo.png?v=9" alt="seven11" width="720" height="507">
+      ${logoImg('brand-mark side-brand')}
       <div class="side-me">
         ${avatarHtml(u, 'xl bob')}
         <div class="side-name">${esc(u.name)}${u.nick ? `<small>${esc(u.nick)}</small>` : ''}</div>
@@ -353,7 +351,7 @@ function renderKidShell(u, tab, active) {
       </div>
     </nav>
     <main class="kid-main">
-      <img class="brand-mark page-brand" src="assets/logo.png?v=9" alt="seven11" width="720" height="507">
+      ${logoImg('brand-mark page-brand')}
       <div class="home-id">${avatarHtml(u, 'sm')}<div class="grow"><b>${esc(u.name)}</b>${u.tagline ? `<div class="tiny">${esc(u.tagline)}</div>` : ''}</div></div>
       <header class="page-head">
         <span class="ph-icon">${p.icon}</span>
@@ -378,7 +376,7 @@ function renderParentShell(u, tabs, tab, active) {
   return `
   <div class="parent-shell">
     <header class="p-top">
-      <img class="brand-mark p-brand" src="assets/logo.png?v=9" alt="seven11" width="720" height="507">
+      ${logoImg('brand-mark p-brand')}
       <div class="p-row">
         ${avatarHtml(u, 'sm')}
         <div class="grow p-hi">${greeting()}，${esc(u.name)}<small>${todayLabel()}</small>${u.tagline ? `<small class="home-bio">${esc(u.tagline)}</small>` : ''}</div>
@@ -410,142 +408,3 @@ function renderShell() {
   const tab = tabs.find((t) => t.key === active);
   return u.role === 'kid' ? renderKidShell(u, tab, active) : renderParentShell(u, tabs, tab, active);
 }
-
-let lastViewKey = '';
-let lastSpace = '';
-const lastPoints = {};
-function applyTheme() {
-  const u = session.userId ? me() : null;
-  const cls = u ? ['role-' + u.role, 'u-' + u.id] : ['role-none'];
-  document.body.className = cls.join(' ');
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', !u ? '#fff7ec' : u.role === 'parent' ? '#fff7ec' : u.id === 'older' ? '#fff0f6' : '#ecfbf4');
-}
-function afterRender() {
-  const u = session.userId ? me() : null;
-  const key = u ? `${u.id}|${view.space}|${view.tab[view.space]}` : 'login';
-  const v = document.getElementById('view');
-  if (key !== lastViewKey) {
-    if (v) v.classList.add('enter');
-    const h = document.querySelector('.page-head, .p-title');
-    if (h) h.classList.add('enter');
-    const lg = document.querySelector('.login');
-    if (lg) lg.classList.add('intro');
-  }
-  const thumb = document.querySelector('.seg-thumb');
-  if (thumb && lastSpace && lastSpace !== view.space && lastViewKey.split('|')[0] === (u && u.id)) thumb.classList.add('moved');
-  lastSpace = view.space;
-  lastViewKey = key;
-  if (u && u.role === 'kid') {
-    const pts = kid().points;
-    const prev = lastPoints[u.id];
-    if (prev != null && pts > prev) bumpPoints(pts - prev);
-    lastPoints[u.id] = pts;
-  }
-}
-
-function renderBooting() {
-  return `<div class="login">${LOGO_TAG}<p class="muted">正在连接家庭服务器…</p></div>`;
-}
-function renderBootError() {
-  return `<div class="login">${LOGO_TAG}<h1>暂时打不开</h1><p class="sub">${esc(bootError || '连不上服务器')}</p><button class="btn primary" onclick="boot()">再试一次</button></div>`;
-}
-function render() {
-  const root = document.getElementById('app');
-  if (!root) return;
-  const y = window.scrollY;
-  const prevUser = root.getAttribute('data-user');
-  if (typeof destroyFootprintMap === 'function') destroyFootprintMap();
-  applyTheme();
-  try {
-    const screen = booting ? renderBooting()
-      : (bootError && !session.userId ? renderBootError()
-        : (session.userId && session.mustChangePin ? renderForcePin()
-          : (session.userId && stateReady ? renderShell() : renderLogin())));
-    root.innerHTML = screen;
-  } catch (e) {
-    console.error(e);
-    root.innerHTML = `<div class="wrap"><div class="card mt center"><h3>😵 页面出错了</h3><p class="small muted">${esc(e.message)}</p><button class="btn primary" onclick="location.reload()">重新加载</button> <button class="btn" onclick="logout()">返回登录</button></div></div>`;
-  }
-  root.setAttribute('data-user', session.userId || '');
-  if (prevUser === (session.userId || '')) window.scrollTo(0, y);
-  afterRender();
-  if (document.getElementById('fp-map') && typeof initFootprintMap === 'function') initFootprintMap();
-}
-
-let booting = true;
-let bootError = '';
-
-async function boot() {
-  booting = true;
-  bootError = '';
-  render();
-  try {
-    const meData = await api('api/me.php');
-    publicProfiles = indexProfiles(meData.profiles);
-    if (meData.user && USERS[meData.user.id]) {
-      session.userId = meData.user.id;
-      session.mustChangePin = !!(meData.user.mustChangePin);
-      if (!session.mustChangePin) {
-        await loadStateFromServer();
-        view.tab.mine = person(meData.user.id).defaultTab;
-      }
-    } else {
-      session.userId = null;
-      stateReady = false;
-    }
-  } catch (e) {
-    if (!(session.userId && session.mustChangePin)) {
-      session.userId = null;
-      session.mustChangePin = false;
-      stateReady = false;
-      bootError = e.status === 401 ? '' : (e.message || '连不上服务器');
-    }
-  }
-  booting = false;
-  render();
-}
-
-function init() {
-  boot();
-  window.addEventListener('pagehide', () => {
-    if (practiceTimer.running) practiceTick();
-    beaconState();
-  });
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
-      if (practiceTimer.running) practiceTick();
-      flushSave();
-      return;
-    }
-    refreshIfNewer();
-  });
-  const updateOnline = () => {
-    let flag = document.getElementById('offline-flag');
-    if (navigator.onLine) { if (flag) flag.remove(); return; }
-    if (!flag) { flag = document.createElement('div'); flag.id = 'offline-flag'; flag.className = 'offline-flag'; flag.textContent = '网络断开了，暂时不能读取或保存家庭数据'; document.body.appendChild(flag); }
-  };
-  window.addEventListener('online', updateOnline);
-  window.addEventListener('offline', updateOnline);
-  updateOnline();
-  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-    navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('Service Worker 注册失败', e));
-  }
-}
-
-async function refreshIfNewer() {
-  if (!session.userId || !stateReady || document.getElementById('modal')) return;
-  try {
-    await flushSave();
-    if (saveDirty) return;
-    const meta = await api('api/state.php?meta=1');
-    if (meta.revision === stateRevision || saveDirty) return;
-    const data = await api('api/state.php');
-    if (saveDirty) return;
-    applyServerState(data.state, data.profiles, data.revision);
-    stateReady = true;
-    render();
-  } catch (_) { /* 下次再同步 */ }
-}
-
-init();
