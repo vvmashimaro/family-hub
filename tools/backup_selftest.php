@@ -242,6 +242,31 @@ function remove_tree(string $dir): void
 }
 remove_tree($root);
 
+require_once __DIR__ . '/wipe_keep_avatars.php';
+$avatar = str_repeat('a', 32);
+$trip = str_repeat('b', 32);
+$orphan = str_repeat('c', 32);
+$weird = str_repeat('d', 32);
+$plan = fh_wipe_classify_files([$avatar . '  ', '', null, 'not-an-id'], [
+    ['id' => strtoupper($avatar), 'kind' => 'avatar'],
+    ['id' => $trip, 'kind' => 'trip'],
+    ['id' => $orphan, 'kind' => 'avatar'],
+    ['id' => 'short', 'kind' => 'trip'],
+    ['id' => $trip, 'kind' => 'trip'],
+]);
+expect($plan['keep'] === [$avatar], '只保留当前头像编号');
+expect($plan['drop'] === [$trip, $orphan], '旅行附件和没挂上的旧头像都会删');
+$planWeird = fh_wipe_classify_files([$weird], [
+    ['id' => $weird, 'kind' => 'trip'],
+]);
+expect($planWeird['keep'] === [$weird] && $planWeird['drop'] === [], '当前照片编号即使不是 avatar 也保留');
+$missing = str_repeat('e', 32);
+$planMissing = fh_wipe_classify_files([$missing], [
+    ['id' => $trip, 'kind' => 'trip'],
+]);
+expect($planMissing['keep'] === [] && $planMissing['drop'] === [$trip], '没有文件行的头像编号不会凭空造出文件');
+expect(fh_wipe_file_id('ZZ') === '' && fh_wipe_file_id(null) === '', '对不上的编号不会当成文件');
+
 if ($failed > 0) {
     fwrite(STDERR, "失败 {$failed} 项\n");
     exit(1);

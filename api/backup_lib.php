@@ -29,7 +29,7 @@ const FH_BACKUP_KEEP_SECONDS = 1209600;
 /** 未完成的临时文件，超过 1 天就删。 */
 const FH_BACKUP_PARTIAL_SECONDS = 86400;
 
-/** 平时整份保存最多每小时留一份覆盖前快照。导入每次都会留。 */
+/** 平时整份保存最多每小时留一份覆盖前快照。带资料的内部写入每次都会留。网页导入已关闭。 */
 const FH_SAVE_SNAPSHOT_INTERVAL = 3600;
 
 /** 快照和 SQL 备份最大读入体积，避免占满内存。 */

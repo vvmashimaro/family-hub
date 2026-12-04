@@ -159,8 +159,6 @@ function openSettings() {
   const u = me();
   avatarDraft.emoji = u.avatar;
   avatarDraft.photo = u.photo || '';
-  let legacy = false;
-  try { legacy = !!localStorage.getItem(LEGACY_STORAGE_KEY); } catch (_) { legacy = false; }
   openModal(`${modalHead('⚙️ 设置')}
   <div class="stack">
     <p class="small row">当前登录：${avatarHtml(u, 'xs')} <b>${esc(u.name)}</b></p>
@@ -177,10 +175,8 @@ function openSettings() {
     <input id="set-pin-new" class="input mt" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="新的 6 位 PIN">
     <input id="set-pin-2" class="input mt" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="再输入一次新 PIN">
     <button class="btn block mt" onclick="saveProfilePin()">更新 PIN</button>
-    <p class="tiny">备份保存在服务器上的家庭数据。旅行附件的文件本体不放进 JSON，它们留在服务器上。请不要把备份文件发给别人。</p>
+    <p class="tiny">可以下载一份 JSON 备份，留在自己的设备上。旅行附件的文件本体不放进这份文件，它们留在服务器上。请不要把备份文件发给别人。</p>
     <button class="btn block" onclick="exportData()">⬇️ 导出备份（JSON）</button>
-    ${isParent() ? '<label class="btn block">⬆️ 导入备份<input type="file" accept="application/json,.json" class="sr-only" onchange="importData(this)"></label>' : '<p class="tiny">导入备份要爸爸或妈妈来操作。</p>'}
-    ${legacy && isParent() ? '<button class="btn block" onclick="uploadLegacyBrowserData()">把这台浏览器里以前的数据上传到服务器</button>' : ''}
     <button class="btn block" onclick="closeModal();logout()">🚪 退出登录</button>
   </div>`);
 }
@@ -246,49 +242,6 @@ async function exportData() {
     toast('导出失败', 'err');
   }
 }
-function importData(input) {
-  const file = input.files && input.files[0];
-  input.value = '';
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = async () => {
-    try {
-      const data = JSON.parse(reader.result);
-      const stateObj = data && data.kind === 'family-hub-backup' ? data.state : data;
-      if (!isPlainObject(data) || !isPlainObject(stateObj) || !stateObj.kids || !stateObj.public) throw new Error('bad');
-      if (!confirm('导入会覆盖服务器上的家庭数据，确定吗？')) return;
-      stopAllTimers();
-      await api('api/import.php', { method: 'POST', body: JSON.stringify({ ...data, baseRevision: stateRevision }) });
-      await loadStateFromServer();
-      closeModal();
-      render();
-      toast('导入成功', 'ok');
-    } catch (e) {
-      toast(e.message || '文件格式不对，导入失败', 'err');
-    }
-  };
-  reader.readAsText(file);
-}
-async function uploadLegacyBrowserData() {
-  let raw = null;
-  try { raw = localStorage.getItem(LEGACY_STORAGE_KEY); } catch (_) { raw = null; }
-  if (!raw) { toast('这台浏览器里没有以前的数据'); return; }
-  if (!confirm('把这台浏览器里以前保存的数据上传，并覆盖服务器上现在的家庭数据？\n以前存在浏览器里的旅行附件不会一起上传。上传成功后，浏览器里的旧副本会被删掉。')) return;
-  try {
-    const data = JSON.parse(raw);
-    if (!isPlainObject(data) || !data.kids || !data.public) throw new Error('bad');
-    stopAllTimers();
-    await api('api/import.php', { method: 'POST', body: JSON.stringify({ ...data, baseRevision: stateRevision }) });
-    try { localStorage.removeItem(LEGACY_STORAGE_KEY); } catch (_) { /* 删不掉也不再使用它 */ }
-    await loadStateFromServer();
-    closeModal();
-    render();
-    toast('已上传到服务器', 'ok');
-  } catch (e) {
-    toast(e.message || '上传失败', 'err');
-  }
-}
-
 function tabParts(t) {
   const i = t.label.indexOf(' ');
   return i > 0 ? { icon: t.label.slice(0, i), text: t.label.slice(i + 1) } : { icon: '•', text: t.label };

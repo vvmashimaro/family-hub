@@ -1178,8 +1178,8 @@ function fh_expected_revision(array $body, string $field = 'revision'): int
 /**
  * Replace the family document if the caller's revision still matches.
  * Returns the new revision.
- * Import (when profiles are supplied) writes a private snapshot first and
- * cancels the overwrite if that snapshot cannot be stored.
+ * 网页上的导入已经关掉，api/import.php 不会再调用这里。
+ * 若仍传入 profiles，会先在私有目录写导入快照，写失败就放弃覆盖。平时保存不传 profiles。
  */
 function fh_save_document(array $state, string $userId, int $expectedRevision, ?array $profiles = null, string $reason = 'save'): int
 {
