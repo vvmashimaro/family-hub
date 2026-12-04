@@ -12,7 +12,7 @@
  *
  * 不需要为备份再增加密码或密钥。
  * data_dir 指向网站外的目录时，命令行备份写到 data_dir/backups/，
- * 导入前的快照写到 data_dir/backups/snapshots/。
+ * 覆盖前的快照写到 data_dir/backups/snapshots/。网页上的导入已关闭。
  * 这些文件留在服务器上，不要发邮件，也不要放进 git。
  */
 return [
@@ -22,7 +22,7 @@ return [
     'db_user' => '',
     'db_pass' => '',
     // 留空时，上传文件放在网站里的 data/（由 data/.htaccess 拒绝直接打开）。
-    // 服务器备份和导入前快照要求这里是网站根目录之外的绝对路径，
+    // 服务器备份和覆盖前快照要求这里是网站根目录之外的绝对路径，
     // 例如 /home/用户名/family-hub-private 。其下 files/ 放附件，backups/ 放备份。
     'data_dir' => '',
     'cookie_secure' => true,
