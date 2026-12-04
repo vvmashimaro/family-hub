@@ -36,14 +36,14 @@ set_exception_handler(function (Throwable $e) use (&$fhHandling): void {
             $error = '暂时连不上数据库';
         }
     }
-    if (!headers_sent()) {
+    if (php_sapi_name() !== 'cli' && !headers_sent()) {
         http_response_code(500);
         header('Content-Type: application/json; charset=utf-8');
         header('Cache-Control: no-store');
         header('X-Content-Type-Options: nosniff');
     }
     echo json_encode(['ok' => false, 'error' => $error], JSON_UNESCAPED_UNICODE);
-    exit;
+    exit(php_sapi_name() === 'cli' ? 1 : 0);
 });
 
 function fh_config(): array
@@ -80,13 +80,15 @@ function fh_fail(int $status, string $error, array $extra = []): void
             }
         }
     }
-    http_response_code($status);
-    header('Content-Type: application/json; charset=utf-8');
-    header('Cache-Control: no-store');
-    header('X-Content-Type-Options: nosniff');
-    header('X-Robots-Tag: noindex');
+    if (php_sapi_name() !== 'cli') {
+        http_response_code($status);
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+        header('X-Content-Type-Options: nosniff');
+        header('X-Robots-Tag: noindex');
+    }
     echo json_encode(array_merge(['ok' => false, 'error' => $error], $extra), JSON_UNESCAPED_UNICODE);
-    exit;
+    exit(php_sapi_name() === 'cli' ? 1 : 0);
 }
 
 function fh_ok(array $data = []): void
@@ -120,6 +122,7 @@ function fh_db(): PDO
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES => false,
+            PDO::MYSQL_ATTR_MULTI_STATEMENTS => false,
         ]);
     } catch (PDOException $e) {
         error_log('family-hub db: ' . $e->getMessage());
@@ -1175,17 +1178,25 @@ function fh_expected_revision(array $body, string $field = 'revision'): int
 /**
  * Replace the family document if the caller's revision still matches.
  * Returns the new revision.
+ * Import (when profiles are supplied) writes a private snapshot first and
+ * cancels the overwrite if that snapshot cannot be stored.
  */
-function fh_save_document(array $state, string $userId, int $expectedRevision, ?array $profiles = null): int
+function fh_save_document(array $state, string $userId, int $expectedRevision, ?array $profiles = null, string $reason = 'save'): int
 {
     if (array_is_list($state)) {
         fh_fail(400, '数据格式不对');
+    }
+    if ($profiles !== null) {
+        $reason = 'import';
+    }
+    if ($reason !== 'save' && $reason !== 'import') {
+        fh_fail(500, '服务器出错了，请稍后再试');
     }
     $state = fh_sanitize_ids($state);
     $pdo = fh_db();
     $pdo->beginTransaction();
     try {
-        $stmt = $pdo->query('SELECT body, revision FROM documents WHERE id = 1 FOR UPDATE');
+        $stmt = $pdo->query('SELECT body, revision, updated_at, updated_by FROM documents WHERE id = 1 FOR UPDATE');
         $row = $stmt->fetch();
         if (!$row) {
             $pdo->rollBack();
@@ -1195,6 +1206,22 @@ function fh_save_document(array $state, string $userId, int $expectedRevision, ?
         if ($expectedRevision !== $currentRev) {
             $pdo->rollBack();
             fh_fail(409, '家里有人刚保存过，请再试一次', ['revision' => $currentRev]);
+        }
+        // 先留下覆盖前的文档。导入写失败就放弃；平时保存写失败不挡住使用。
+        require_once __DIR__ . '/backup_lib.php';
+        try {
+            fh_snapshot_before_change($pdo, [
+                'revision' => $currentRev,
+                'body' => (string) $row['body'],
+                'updated_at' => (string) ($row['updated_at'] ?? ''),
+                'updated_by' => $row['updated_by'] ?? null,
+            ], $reason);
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log('family-hub snapshot: ' . (function_exists('fh_backup_safe_detail') ? fh_backup_safe_detail($e) : 'snapshot failed'));
+            fh_fail(500, '导入前没能先做好备份，已取消，原来的数据还在');
         }
         $current = fh_sanitize_ids(fh_decode_state((string) $row['body']));
         $state = fh_authorize_state($state, $current, $userId);
@@ -1460,7 +1487,9 @@ function fh_security_headers(): void
     }
 }
 
-fh_security_headers();
+if (php_sapi_name() !== 'cli') {
+    fh_security_headers();
+}
 
 function fh_delete_file_row(string $id): void
 {

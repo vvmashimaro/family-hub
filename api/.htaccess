@@ -1,6 +1,6 @@
 Options -Indexes
 
-<FilesMatch "^(bootstrap|config|config\.example)\.php$">
+<FilesMatch "^(bootstrap|config|config\.example|backup|backup_lib|restore)\.php$">
   <IfModule mod_authz_core.c>
     Require all denied
   </IfModule>

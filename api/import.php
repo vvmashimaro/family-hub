@@ -21,5 +21,6 @@ if (!is_array($state) || array_is_list($state) || !isset($state['kids']) || !is_
 }
 unset($state['profiles']);
 $expected = fh_expected_revision($data, 'baseRevision');
-$rev = fh_save_document($state, $user['id'], $expected, fh_normalize_profiles($profiles));
+// 覆盖整份家庭数据之前，必须先在私有目录留下快照。
+$rev = fh_save_document($state, $user['id'], $expected, fh_normalize_profiles($profiles), 'import');
 fh_ok(['revision' => $rev]);

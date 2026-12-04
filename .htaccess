@@ -2,7 +2,7 @@ Options -Indexes
 DirectoryIndex index.html
 
 # Do not publish the schema, notes, or a checkout of this repo.
-<FilesMatch "^(schema\.sql|README\.md)$">
+<FilesMatch "^(schema\.sql|README\.md|backup_selftest\.php|backup_integration\.php|familyhub-.*\.sql|snapshot-.*\.json|backup\.log)$">
   <IfModule mod_authz_core.c>
     Require all denied
   </IfModule>

@@ -2,6 +2,7 @@
 api/config.php
 data/files/**
 !data/files/.gitkeep
+data/backups/
 *.sqlite
 *.sqlite3
 *.db
@@ -9,3 +10,14 @@ data/files/**
 *.key
 .env
 .env.*
+
+# Database dumps and document snapshots stay on the server.
+familyhub-*.sql
+snapshot-import-*.json
+snapshot-save-*.json
+snapshot-restore-*.json
+*.sql.partial
+.backup.lock
+backup.log
+__pycache__/
+*.pyc
