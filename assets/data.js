@@ -1,5 +1,10 @@
 'use strict';
 
+// 改静态文件时和 sw.js 的 CACHE、index.html 里的 ?v= 一起加 1。
+const ASSET_V = '10';
+const LOGO_W = 336;
+const LOGO_H = 237;
+
 // 旧版把整份家庭数据存在这个键里。现在只在设置里点「上传以前的数据」时读一次，成功后删掉。
 const LEGACY_STORAGE_KEY = 'FAMILY_HUB_PRO_V1';
 const USERS = {

@@ -233,36 +233,146 @@ async function tripFileDelete(id) {
 }
 
 /* ================= 待办 ================= */
+let todoCreateVis = null;
+let todoEditVis = null;
+let todoEditId = '';
+
+function todoMine() {
+  return (state.public.todos || []).filter((t) => todoCanSee(t));
+}
+function todoById(id) {
+  return todoMine().find((t) => t.id === id) || null;
+}
+function todoVisSelectionFor(todo) {
+  const members = familyMemberIds();
+  if (!todo || todoIsPublic(todo)) return members.slice();
+  const listed = Array.isArray(todo.visibleTo) ? todo.visibleTo : [];
+  const pick = members.filter((id) => listed.includes(id));
+  const creator = todo && todo.createdBy;
+  if (creator && members.includes(creator) && !pick.includes(creator)) pick.push(creator);
+  return pick;
+}
+function todoVisPayload(pick) {
+  const members = familyMemberIds();
+  const chosen = [];
+  (pick || []).forEach((id) => { if (members.includes(id) && !chosen.includes(id)) chosen.push(id); });
+  if (members.length && members.every((id) => chosen.includes(id))) return null;
+  return chosen;
+}
+function applyTodoVisibility(item, pick) {
+  const vis = todoVisPayload(pick);
+  if (vis) item.visibleTo = vis;
+  else delete item.visibleTo;
+}
+function todoVisLabel(t) {
+  if (todoIsPublic(t)) return '所有人可见';
+  const ids = [];
+  const add = (id) => { if (id && !ids.includes(id)) ids.push(id); };
+  add(t.createdBy);
+  (Array.isArray(t.visibleTo) ? t.visibleTo : []).forEach(add);
+  const names = ids.map((id) => userName(id)).filter(Boolean);
+  return names.length ? `可见：${names.join('、')}` : '只有自己可见';
+}
+function todoVisHtml(scope, pick, creatorId) {
+  const members = familyMemberIds();
+  return `
+    <div class="vis-block">
+      <div class="tiny">对谁可见</div>
+      <div class="vis-row" role="group" aria-label="对谁可见">
+        ${members.map((id) => {
+          const u = person(id);
+          const name = u ? u.name : userName(id);
+          const avatar = u ? u.avatar : '🙂';
+          const locked = !!creatorId && id === creatorId;
+          const on = locked || (pick || []).includes(id);
+          return `<button type="button" class="vis-chip${on ? ' on' : ''}${locked ? ' locked' : ''}" data-vis-scope="${esc(scope)}" data-vis="${esc(id)}" aria-pressed="${on ? 'true' : 'false'}" ${act('todoVisToggle', scope, id)}>${esc(avatar)} ${esc(name)}${locked ? ' · 始终' : ''}</button>`;
+        }).join('')}
+      </div>
+      <p class="tiny">全都选上时，以后新来的家人也能看到。去掉某个人，就只有勾选的人，以及写下这条的人，能看到。</p>
+    </div>`;
+}
+function paintVisChips(scope) {
+  document.querySelectorAll(`.vis-chip[data-vis-scope="${scope}"]`).forEach((btn) => {
+    const id = btn.getAttribute('data-vis') || '';
+    const pick = scope === 'edit' ? todoEditVis : todoCreateVis;
+    const creatorId = scope === 'edit' ? ((todoById(todoEditId) || {}).createdBy) : session.userId;
+    const on = id === creatorId || !!(pick && pick.includes(id));
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+}
+function todoVisToggle(scope, id) {
+  if (!memberIdOk(id)) return;
+  const creatorId = scope === 'edit' ? ((todoById(todoEditId) || {}).createdBy) : session.userId;
+  if (id === creatorId) return;
+  const pick = scope === 'edit' ? todoEditVis : todoCreateVis;
+  if (!pick) return;
+  const i = pick.indexOf(id);
+  if (i >= 0) pick.splice(i, 1);
+  else pick.push(id);
+  paintVisChips(scope);
+}
+function todoWhoOptions(selected) {
+  return `<option value="">谁来做？</option>${familyMemberIds().map((id) => `<option value="${esc(id)}" ${selected === id ? 'selected' : ''}>${esc(userName(id))}</option>`).join('')}`;
+}
 function todoAdd() {
   const text = val('todo-text');
   if (!text) { toast('写点什么吧'); return; }
-  state.public.todos.unshift({ id: uid('t'), text, assignee: val('todo-who') || '', createdBy: session.userId, createdAt: Date.now(), done: false, archived: false });
+  const item = { id: uid('t'), text, assignee: val('todo-who') || '', createdBy: session.userId, createdAt: Date.now(), done: false, archived: false };
+  applyTodoVisibility(item, todoCreateVis || familyMemberIds());
+  state.public.todos.unshift(item);
+  todoCreateVis = familyMemberIds().slice();
   save(); render();
 }
 function todoToggle(id) {
-  const t = state.public.todos.find((x) => x.id === id);
+  const t = todoById(id);
   if (!t) return;
   t.done = !t.done;
   if (t.done) { t.doneBy = session.userId; t.doneAt = Date.now(); playTap(); } else { delete t.doneBy; delete t.doneAt; }
   save(); render();
 }
 function todoDelete(id) {
-  const t = state.public.todos.find((x) => x.id === id);
+  const t = todoById(id);
   if (!t) return;
-  if (!isParent() && t.createdBy !== session.userId) { toast('只能删除自己添加的待办'); return; }
+  if (!todoCanDelete(t)) { toast('只能删除自己添加的待办'); return; }
   if (!confirm('删除这条待办？')) return;
   state.public.todos = state.public.todos.filter((x) => x.id !== id);
   save(); render();
 }
+function todoEdit(id) {
+  const t = todoById(id);
+  if (!t || !todoCanEditMeta(t)) { toast('这条待办你不能改'); return; }
+  todoEditId = id;
+  todoEditVis = todoVisSelectionFor(t);
+  openModal(`${modalHead('✏️ 改一条待办')}
+    <div class="stack">
+      <label class="field">要做的事<input id="todo-edit-text" class="input" maxlength="500" value="${esc(t.text)}"></label>
+      <label class="field">谁来做<select id="todo-edit-who" class="input">${todoWhoOptions(t.assignee || '')}</select></label>
+      ${todoVisHtml('edit', todoEditVis, t.createdBy || '')}
+      <button class="btn primary block" type="button" ${act('todoSaveEdit', id)}>保存</button>
+    </div>`);
+}
+function todoSaveEdit(id) {
+  const t = todoById(id);
+  if (!t || !todoCanEditMeta(t)) { toast('这条待办你不能改'); return; }
+  const text = val('todo-edit-text');
+  if (!text) { toast('写点什么吧'); return; }
+  t.text = text.slice(0, 500);
+  t.assignee = val('todo-edit-who') || '';
+  applyTodoVisibility(t, todoEditVis || todoVisSelectionFor(t));
+  save();
+  closeModal();
+  render();
+}
 function todoArchiveDone() {
   let n = 0;
-  state.public.todos.forEach((t) => { if (t.done && !t.archived) { t.archived = true; n++; } });
+  todoMine().forEach((t) => { if (t.done && !t.archived) { t.archived = true; n++; } });
   save();
   toast(n ? `已归档 ${n} 条` : '没有可以归档的');
   render();
 }
 function todoRestore(id) {
-  const t = state.public.todos.find((x) => x.id === id);
+  const t = todoById(id);
   if (t) { t.archived = false; save(); render(); }
 }
 function toggleArchivedTodos() {
@@ -274,14 +384,16 @@ function todoRow(t) {
     <button class="check ${t.done ? 'on' : ''}" aria-label="完成" ${act('todoToggle', t.id)}>${t.done ? '✓' : ''}</button>
     <div class="grow">
       <div class="${t.done ? 'done-text' : ''}">${esc(t.text)}</div>
-      <div class="tiny">${t.assignee ? `👉 ${esc(userName(t.assignee))} · ` : ''}${t.createdBy ? `${esc(userName(t.createdBy))}添加` : ''}${t.done && t.doneBy ? ` · ✓ ${esc(userName(t.doneBy))} 于 ${fmtDateTime(t.doneAt)} 完成` : ''}</div>
+      <div class="tiny">${t.assignee ? `👉 ${esc(userName(t.assignee))} · ` : ''}${t.createdBy ? `${esc(userName(t.createdBy))}添加 · ` : ''}${esc(todoVisLabel(t))}${t.done && t.doneBy ? ` · ✓ ${esc(userName(t.doneBy))} 于 ${fmtDateTime(t.doneAt)} 完成` : ''}</div>
     </div>
     ${t.archived ? `<button class="btn sm" ${act('todoRestore', t.id)}>恢复</button>` : ''}
+    ${todoCanEditMeta(t) ? `<button class="icon-btn" aria-label="编辑" ${act('todoEdit', t.id)}>✏️</button>` : ''}
     <button class="icon-btn" aria-label="删除" ${act('todoDelete', t.id)}>🗑</button>
   </li>`;
 }
 function viewTodos() {
-  const all = state.public.todos;
+  if (!todoCreateVis) todoCreateVis = familyMemberIds().slice();
+  const all = todoMine();
   const active = all.filter((t) => !t.archived).sort((a, b) => a.done - b.done || b.createdAt - a.createdAt);
   const archived = all.filter((t) => t.archived);
   const doneActive = active.filter((t) => t.done).length;
@@ -289,9 +401,10 @@ function viewTodos() {
   <div class="card">
     <div class="row wrap-row">
       <input id="todo-text" class="input grow" style="min-width:200px" placeholder="新待办，如：周末买菜" onkeydown="if(event.key==='Enter')todoAdd()">
-      <select id="todo-who" class="input" style="width:auto"><option value="">谁来做？</option>${USER_ORDER.map((id) => `<option value="${id}">${esc(userName(id))}</option>`).join('')}</select>
+      <select id="todo-who" class="input" style="width:auto">${todoWhoOptions('')}</select>
       <button class="btn primary" onclick="todoAdd()">添加</button>
     </div>
+    ${todoVisHtml('create', todoCreateVis, session.userId)}
   </div>
   <div class="card mt">
     <div class="card-title"><h3>✅ 家庭待办 <span class="tiny">${active.length - doneActive} 件未完成</span></h3>
@@ -578,6 +691,7 @@ function initFootprintMap() {
   destroyFootprintMap();
   const el = document.getElementById('fp-map');
   if (!el || typeof L === 'undefined' || typeof WORLD_FC === 'undefined') return;
+  el.querySelectorAll('.map-wait').forEach((n) => n.remove());
   const region = state.ui.mapRegion === 'world' ? 'world' : 'china';
   const map = L.map(el, {
     attributionControl: true,
@@ -783,7 +897,7 @@ function viewMap() {
     ${region === 'china' ? '<button class="btn primary" onclick="openChinaProvinces()">选择省份</button>' : '<button class="btn" onclick="openChinaProvinces()">中国省市</button>'}
   </div>
   <div class="row wrap-row mt"><span class="chip green">已去过 ${visited.length} 处</span><span class="chip blue">计划中 ${pins.length - visited.length} 处</span><span class="chip gray">全部足迹 ${all.length}</span></div>
-  <div id="fp-map" class="mt" role="application" aria-label="${region === 'china' ? '中国足迹地图' : '世界足迹地图'}"></div>
+  <div id="fp-map" class="mt" role="application" aria-label="${region === 'china' ? '中国足迹地图' : '世界足迹地图'}"><p class="map-wait">地图正在打开…</p></div>
   <p class="tiny">点国家（中国再点省份）选择城市，也可以自己填写。🏠 ${esc(home.name || '成都（出发地）')}。图钉可以拖动。轮廓来自 Natural Earth（公有领域），用 Leaflet 绘制，不需要密钥，断网也能看。</p>
   <div class="card mt">
     <div class="card-title"><h3>${region === 'china' ? '国内' : '国外'}足迹</h3></div>

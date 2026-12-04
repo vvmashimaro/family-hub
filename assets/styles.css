@@ -134,6 +134,16 @@ label.field > .input { margin-top: 4px; }
 .chip.red { background: #fde4e1; color: #b3342b; }
 .chip.blue { background: #e3eefc; color: #2a5ea6; }
 .chip.gray { background: #f1ebe5; color: #8b7564; }
+.vis-block { margin-top: 12px; }
+.vis-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.vis-chip {
+  min-height: 48px; padding: 8px 16px; border-radius: 999px;
+  border: 2px solid var(--line); background: #fff; font-weight: 800; font-size: 16px;
+}
+.vis-chip.on { background: #e7f6ee; border-color: #1f8a4d; color: #0b6b32; }
+.vis-chip.locked { cursor: default; }
+.map-wait { margin: 0; padding: 48px 16px; text-align: center; color: var(--ink2); }
+#fp-map.leaflet-container > .map-wait { display: none; }
 .pill-tabs { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px 8px; }
 .pill-tabs button {
   flex-shrink: 0; min-height: 44px; padding: 8px 16px; border-radius: 999px;
@@ -397,7 +407,7 @@ input[type=range] { width: 100%; accent-color: var(--brand); height: 32px; }
    ===================================================================== */
 button, .btn, .kid-btn, .nav-item { touch-action: manipulation; -webkit-user-select: none; user-select: none; }
 .btn, .icon-btn, .pill-tabs button, .diff-btn { transition: transform .2s cubic-bezier(.2, .8, .2, 1), background .2s, border-color .2s, box-shadow .2s; }
-button:focus-visible, .btn:focus-visible, .kid-btn:focus-visible, .nav-item:focus-visible, .icon-btn:focus-visible,
+button:focus-visible, .btn:focus-visible, .kid-btn:focus-visible, .nav-item:focus-visible, .icon-btn:focus-visible, .vis-chip:focus-visible,
 .pin-pad button:focus-visible, .segmented button:focus-visible, .check:focus-visible, .thumb .x:focus-visible,
 .sdk-cell:focus-visible, .mine-cell:focus-visible, .kl-tile:focus-visible, .mem-card:focus-visible, a:focus-visible {
   outline: 3px solid var(--brand);
