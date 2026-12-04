@@ -1,14 +1,19 @@
 <?php
 /**
- * Copy this file to api/config.php and fill in the database account from cPanel.
- * config.php is gitignored. Do not commit passwords or real family data.
+ * 复制本文件为 api/config.php，再填上 cPanel 里的数据库账号。
+ * config.php 已在 .gitignore 里。不要提交密码，也不要提交真实的家庭数据。
  *
- * Keys:
+ * 键：
  *   db_host, db_port, db_name, db_user, db_pass
- *   data_dir       absolute directory for uploads, preferably outside the site root
- *   cookie_secure  true on HTTPS
- *   cookie_name    session cookie name
- *   session_days   how long a login lasts (extended by use)
+ *   data_dir       上传文件的绝对路径，生产环境请放在网站根目录外面
+ *   cookie_secure  使用 HTTPS 时为 true
+ *   cookie_name    会话 Cookie 名
+ *   session_days   登录保持几天（有操作会顺延）
+ *
+ * 不需要为备份再增加密码或密钥。
+ * data_dir 指向网站外的目录时，命令行备份写到 data_dir/backups/，
+ * 导入前的快照写到 data_dir/backups/snapshots/。
+ * 这些文件留在服务器上，不要发邮件，也不要放进 git。
  */
 return [
     'db_host' => 'localhost',
@@ -16,8 +21,9 @@ return [
     'db_name' => '',
     'db_user' => '',
     'db_pass' => '',
-    // Empty uses the site's data/ folder, which data/.htaccess blocks from the web.
-    // On cPanel, prefer something like /home/USERNAME/family-hub-private
+    // 留空时，上传文件放在网站里的 data/（由 data/.htaccess 拒绝直接打开）。
+    // 服务器备份和导入前快照要求这里是网站根目录之外的绝对路径，
+    // 例如 /home/用户名/family-hub-private 。其下 files/ 放附件，backups/ 放备份。
     'data_dir' => '',
     'cookie_secure' => true,
     'cookie_name' => 'fh_session',

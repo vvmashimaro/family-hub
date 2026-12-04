@@ -26,7 +26,7 @@
 | `cookie_name` | 会话 Cookie 名，默认 `fh_session` |
 | `session_days` | 登录保持几天，默认 `30`（有操作会顺延） |
 
-把 `api/config.example.php` 复制成 `api/config.php` 再填写。`config.php` 已在 `.gitignore` 里，**不要提交，也不要放进公开的压缩包说明里**。
+把 `api/config.example.php` 复制成 `api/config.php` 再填写。`config.php` 已在 `.gitignore` 里，**不要提交，也不要放进公开的压缩包说明里**。定时备份要求 `data_dir` 使用网站根目录外面的绝对路径，见下面的「服务器定时备份」。
 
 ### 2. 导入表结构
 
@@ -83,6 +83,73 @@ cPanel 的 **MultiPHP INI Editor** 里如果更小，请调到不低于上面的
 
 如果这台浏览器里还留着旧版 `localStorage` 数据，设置里会出现「把这台浏览器里以前的数据上传到服务器」。那一次上传成功后会删掉浏览器里的旧副本。旧的旅行附件当时只存在那台浏览器的 IndexedDB 里，不会跟着上传。
 
+服务器另外有一套定时备份，和设置里下载的 JSON 是两回事。定时备份只给这台服务器自己留底，用来从误导入或整份覆盖里恢复。
+
+### 服务器定时备份
+
+脚本是 `api/backup.php`。它只用 PHP 的 PDO 读取 **`api/config.php` 里配置的那一个库**，写出 `documents`、`users`、`files`、`sessions`、`login_attempts`。没有 `mysqldump` 也能跑。命令行不会接受参数，因此不能临时改去备份别的库。
+
+备份文件在 `data_dir/backups/`。`data_dir` 若是 `/home/用户名/family-hub-private`，文件就在 `/home/用户名/family-hub-private/backups/`，和上传目录 `files/` 并列，都在网站根目录外面。文件名类似 `familyhub-20261204-030000-123.sql`，时间是北京时间。目录权限 `750`，文件权限 `640`。
+
+`data_dir` 必须是网站根目录之外的绝对路径。留空、写成相对路径，或指到网站目录里面时，脚本会拒绝执行，不会把备份写进网站。浏览器打开 `api/backup.php`、`api/restore.php` 或 `api/backup_lib.php` 也会直接拒绝。
+
+超过 14 天的备份会删掉。清理只看 `backups/` 和它下面的 `snapshots/`，并且只删除本程序生成的那些文件名，不进 `files/`，也不碰其他数据库。
+
+备份留在服务器的私有目录里。不要发到邮箱，不要提交到 git，也不要放到网盘。SQL 里有家庭文档，保险箱是明文，另外还有 PIN 的哈希。
+
+在 cPanel → **Cron Jobs** 里新增一条每天任务，目标是北京时间 03:00。页面顶部会显示 Cron 使用的时区：
+
+- 时区已经是 `Asia/Shanghai`（或 CST、UTC+8）时：分钟 `0`，小时 `3`，日 `*`，月 `*`，星期 `*`。
+- 时区是 UTC 时：北京时间 03:00 等于 UTC 前一天 19:00，小时填 `19`，分钟填 `0`。
+- 页面若是别的时区，先把「北京时间凌晨 3 点」换算成那个时区的小时再填。
+
+命令填 PHP 可执行文件加脚本路径，不要填网址。PHP 路径在 cPanel 上常见的是 `/usr/local/bin/php`，也可能是 MultiPHP 的路径，例如 `/opt/cpanel/ea-php81/root/usr/bin/php`。可以在 cPanel 的终端里用 `which php` 确认。下面的路径换成这台主机上的实际位置：
+
+```bash
+/usr/local/bin/php /home/用户名/网站目录/api/backup.php >> /home/用户名/family-hub-private/backups/backup.log 2>&1
+```
+
+Cron 的邮件收件人留空。输出重定向到私有目录里的 `backup.log`，这样备份内容不会出现在邮件里。这条定时任务等代码部署上去之后再在 cPanel 里保存即可。
+
+### 导入前先留一份快照
+
+家长导入 JSON，或把浏览器里的旧数据上传到服务器时，会先把**当前**家庭文档和各人资料（名字、介绍、表情、昵称、头像文件编号）写到 `data_dir/backups/snapshots/`。这份快照不含 PIN 哈希。文件名类似 `snapshot-import-20261204-092900-123-r253.json`。
+
+快照写成功之后才会覆盖。写失败（目录不在网站外面、没有权限、磁盘满了）时，导入取消，服务器上的数据保持原样。
+
+平时在页面里保存整份家庭数据，也会在覆盖前留快照，大约每小时最多一份。这种快照写失败只记到服务器错误日志，不挡住正常保存。快照同样只保留 14 天。
+
+头像和旅行附件的文件本体仍在 `data_dir/files/`。数据库备份和快照都不复制这些文件。导入如果换了头像，旧的头像文件可能会被删掉，快照里只留下当时的 `photo_id`。
+
+### 从备份恢复
+
+先让家里人暂停保存一两分钟。恢复只会修改 `api/config.php` 里的那个库。
+
+用 SQL 备份可以回到那次备份时的文档、账号、PIN 哈希、会话和附件元数据：
+
+```bash
+php /home/用户名/网站目录/api/restore.php --file=/home/用户名/family-hub-private/backups/familyhub-20261204-030000-123.sql
+```
+
+不带 `--yes` 时，命令只打印数据库名和文件名，**不会写入**。看过数据库名确是家庭库之后，再在同一条命令末尾加上 `--yes`。写入之前会先自动再做一份当前库的备份。
+
+用导入前的 JSON 快照，可以只把家庭文档和资料放回去。PIN 不会改，版本号会加一，避免另一台还开着的设备用旧版本号再盖上来：
+
+```bash
+php /home/用户名/网站目录/api/restore.php --file=/home/用户名/family-hub-private/backups/snapshots/snapshot-import-20261204-092900-123-r253.json --yes
+```
+
+`--file` 必须是上面那个私有目录里、由本程序生成的文件。别的路径、符号链接，或其他库的导出，都会被拒绝。
+
+也可以用 phpMyAdmin 导入 SQL 备份，步骤如下：
+
+1. 先在命令行跑一次 `api/backup.php`，把恢复前的现状再留一份。
+2. 打开 phpMyAdmin，只选中 `api/config.php` 里的那个库。
+3. 导入对应的 `familyhub-*.sql`。它会删除并重建 `users`、`sessions`、`login_attempts`、`documents`、`files`。
+4. 不要把这份文件导入服务器上的其他库，也不要在 SQL 里另加 `USE`。
+
+JSON 快照不要贴进 phpMyAdmin，用上面的 `restore.php`。附件文件如果已经从 `files/` 删掉，恢复数据库不会把文件本体找回来。
+
 ## 功能
 
 孩子在宽屏上用左侧大图标；手机上收成「学习 / 玩 / 家庭」，设置和退出一直露在外面。爸爸妈妈用手机底部标签，颜色靠近标志上的绿、橙、红。姐姐仍是粉紫，妹妹仍是薄荷绿。登录前只显示「爸爸」「妈妈」「孩子」，不显示介绍、年级或兴趣。
@@ -105,7 +172,10 @@ index.html                 页面
 assets/                    样式、脚本、地图
 sw.js                      静态文件缓存（不含 api/）
 api/config.example.php    配置样例（复制成 config.php）
-api/*.php                  登录、数据、上传、备份
+api/backup.php             命令行备份（浏览器打开会拒绝）
+api/restore.php            命令行恢复（必须带 --file 和 --yes）
+api/backup_lib.php         备份和快照共用逻辑（不要从浏览器打开）
+api/*.php                  登录、数据、上传、导出
 schema.sql                 建表，用 phpMyAdmin 导入
 data/.htaccess             禁止直接访问上传目录
 ```
@@ -124,7 +194,7 @@ data/.htaccess             禁止直接访问上传目录
 | `POST api/upload.php` | 上传一趟已经存在的旅行的附件 |
 | `GET api/file.php?id=` | 登录后打开头像或旅行附件。`&download=1` 为下载 |
 | `DELETE api/file.php?id=` | 删除自己上传的附件；爸爸妈妈也可以删。头像只由本人或家长删除 |
-| `GET api/export.php` / `POST api/import.php` | 备份。导入仅家长可用，并带上当前版本号 `baseRevision` |
+| `GET api/export.php` / `POST api/import.php` | 设置里的 JSON 备份。导入仅家长可用，要带当前版本号 `baseRevision`，并先在私有目录留下覆盖前快照 |
 
 表：`users`（角色和 PIN 哈希）、`sessions`、`login_attempts`、`documents`（一份带版本号的 JSON）、`files`（头像和附件的元数据，文件在 `data_dir`）。
 
