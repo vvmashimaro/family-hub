@@ -1,7 +1,7 @@
 'use strict';
 
 // 改静态文件时和 sw.js 的 CACHE、index.html 里的 ?v= 一起加 1。
-const ASSET_V = '11';
+const ASSET_V = '12';
 const LOGO_W = 336;
 const LOGO_H = 237;
 

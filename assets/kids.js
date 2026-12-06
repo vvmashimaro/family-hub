@@ -48,7 +48,7 @@ function practicePause() {
   practiceTick();
   clearInterval(practiceTimer.handle);
   practiceTimer.running = false;
-  save();
+  save({ quiet: true });
   render();
 }
 function practiceTick() {
@@ -67,17 +67,17 @@ function practiceTick() {
     k.practice.history[k.practice.date] = sec;
     updatePracticeDom();
   }
-  if (checkPracticeGoal(id)) updatePracticeDom();
-  if (Date.now() - practiceTimer.lastSave > 5000) { save(); practiceTimer.lastSave = Date.now(); }
+  if (checkPracticeGoal(id, { quiet: true })) updatePracticeDom();
+  if (Date.now() - practiceTimer.lastSave > 5000) { save({ quiet: true }); practiceTimer.lastSave = Date.now(); }
 }
-function checkPracticeGoal(id) {
+function checkPracticeGoal(id, opts) {
   const k = state.kids[id];
   if (k.practice.todaySec < k.practice.targetMin * 60 || k.practice.goalDate === k.practice.date) return false;
   k.practice.goalDate = k.practice.date;
   addPoints(id, 10, `完成今日${k.practice.instrument}练习目标`, 'system');
   playSuccess();
   toast('🎉 今日练习目标达成！+10 积分', 'ok');
-  save();
+  save(opts && opts.quiet ? { quiet: true } : undefined);
   updateTopbarPoints();
   return true;
 }

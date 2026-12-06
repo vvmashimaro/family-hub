@@ -191,9 +191,31 @@ let stateReady = false;
 let publicProfiles = {};
 let saveTimer = null;
 let saveDirty = false;
+let saveUserEdits = false;
+let saveRunning = false;
+let saveRetryLater = false;
+let revisionUncertain = false;
 let saveGate = Promise.resolve();
 let saveErrorShown = false;
 const SAVE_LIMIT = 8 * 1024 * 1024;
+
+/* quiet-save:start */
+// 同一天的计时只向前走：本机更长就写回去，服务器更长就跟着服务器，避免安静保存把别人的时间盖短。
+function mergeQuietCounter(serverSec, localSec) {
+  const server = Math.max(0, Number(serverSec) || 0);
+  const local = Math.max(0, Number(localSec) || 0);
+  if (local > server + 0.001) return { sec: local, needsSave: true, adoptBase: false };
+  if (server > local + 0.001) return { sec: server, needsSave: false, adoptBase: true };
+  return { sec: server, needsSave: false, adoptBase: false };
+}
+
+// 人点的保存版本对不上：toast。后台保存：静默对齐；对齐过程中如果开始有人在改，就先留着本地。
+function conflictAction(userEdit, pendingUserEdits, quietAttempt) {
+  if (!userEdit && pendingUserEdits) return 'keep';
+  if (!userEdit && !pendingUserEdits) return quietAttempt < 1 ? 'quiet-retry' : 'quiet-stop';
+  return 'toast';
+}
+/* quiet-save:end */
 
 function indexProfiles(list) {
   const map = {};
@@ -282,7 +304,12 @@ async function loadStateFromServer() {
   saveErrorShown = false;
 }
 
-function save() {
+// 练习计时大约每 5 秒会自动保存整份家庭文档。下一次请求必须等上一次结束，
+// 发送时再读版本号。如果排队时就把版本号抄下来，慢一点的保存会让同一次练习把自己存成 409，
+// 红条「家里有人刚保存过」就会在没人操作时冒出来。
+// opts.quiet：后台计时。版本对不上时静默换成服务器上的新内容，只把本机还在走的计时补回去。
+// 不带 quiet 的是人点的保存，版本对不上仍然提示，不用旧页面盖住别人刚写的内容。
+function save(opts) {
   if (!stateReady || !session.userId || session.mustChangePin) return false;
   let payload;
   try { payload = JSON.stringify(stateForServer()); } catch (e) {
@@ -293,6 +320,7 @@ function save() {
     toast('内容太大，请少放一些照片后再试', 'err');
     return false;
   }
+  if (!(opts && opts.quiet)) saveUserEdits = true;
   saveDirty = true;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => { flushSave(); }, 400);
@@ -300,28 +328,201 @@ function save() {
 }
 
 function flushSave() {
-  if (!stateReady || !session.userId) return saveGate;
+  if (!stateReady || !session.userId || session.mustChangePin) return saveGate;
   clearTimeout(saveTimer);
   saveTimer = null;
-  if (!saveDirty) return saveGate;
-  saveDirty = false;
-  const revision = stateRevision;
-  const payload = JSON.stringify({ state: stateForServer(), revision });
-  const run = () => sendState(payload, revision);
+  if (saveRunning) return saveGate;
+  if (!saveDirty && !saveUserEdits) return saveGate;
+  const run = async () => {
+    saveRunning = true;
+    try {
+      do {
+        if (!saveDirty && !saveUserEdits) break;
+        saveDirty = false;
+        await sendState(0);
+        if (saveRetryLater) {
+          saveRetryLater = false;
+          break;
+        }
+      } while ((saveDirty || saveUserEdits) && stateReady && session.userId && !session.mustChangePin);
+    } finally {
+      saveRunning = false;
+    }
+  };
   saveGate = saveGate.then(run, run);
   return saveGate;
 }
 
+function captureQuietOverlay() {
+  const overlay = { practice: null, puzzle: null };
+  if (typeof practiceTimer !== 'undefined' && practiceTimer.running && practiceTimer.kidId && state.kids && state.kids[practiceTimer.kidId]) {
+    const k = state.kids[practiceTimer.kidId];
+    const p = k.practice;
+    if (p) {
+      const elapsed = practiceTimer.baseSec + Math.floor((Date.now() - practiceTimer.startedAt) / 1000);
+      overlay.practice = {
+        kidId: practiceTimer.kidId,
+        sec: Math.max(elapsed, Number(p.todaySec) || 0),
+        date: p.date || '',
+        awarded: !!(p.date && p.goalDate === p.date),
+      };
+    }
+  }
+  if (typeof puzzleClockActive === 'function' && puzzleClockActive() && state.playtime && session.userId && state.playtime[session.userId]) {
+    const slot = state.playtime[session.userId];
+    overlay.puzzle = { id: session.userId, date: slot.date, usedSec: Number(slot.usedSec) || 0 };
+  }
+  return overlay;
+}
+
+// 请求发出时计时还在走，回来之前人按了暂停：暂停写进 state 的秒数也要留下。
+// 计时从一开始就没在走时，不要把旧页面上的秒数盖回服务器。
+function mergeClockOverlay(started, current) {
+  const overlay = {
+    practice: current && current.practice ? {
+      kidId: current.practice.kidId,
+      sec: current.practice.sec,
+      date: current.practice.date,
+      awarded: current.practice.awarded,
+    } : null,
+    puzzle: current && current.puzzle ? {
+      id: current.puzzle.id,
+      date: current.puzzle.date,
+      usedSec: current.puzzle.usedSec,
+    } : null,
+  };
+  if (started && started.practice && state.kids && state.kids[started.practice.kidId]) {
+    const row = started.practice;
+    const p = state.kids[row.kidId].practice;
+    const fromState = (p && (!row.date || p.date === row.date)) ? Number(p.todaySec) || 0 : 0;
+    const fromNow = (overlay.practice && overlay.practice.kidId === row.kidId) ? Number(overlay.practice.sec) || 0 : 0;
+    overlay.practice = {
+      kidId: row.kidId,
+      date: row.date || (p && p.date) || '',
+      sec: Math.max(Number(row.sec) || 0, fromState, fromNow),
+      awarded: !!(row.awarded || (p && p.date && p.goalDate === p.date) || (overlay.practice && overlay.practice.awarded)),
+    };
+  }
+  if (started && started.puzzle) {
+    const row = started.puzzle;
+    const slot = state.playtime && state.playtime[row.id];
+    const fromState = (slot && slot.date === row.date) ? Number(slot.usedSec) || 0 : 0;
+    const fromNow = (overlay.puzzle && overlay.puzzle.id === row.id && overlay.puzzle.date === row.date)
+      ? Number(overlay.puzzle.usedSec) || 0 : 0;
+    overlay.puzzle = {
+      id: row.id,
+      date: row.date,
+      usedSec: Math.max(Number(row.usedSec) || 0, fromState, fromNow),
+    };
+  }
+  return overlay;
+}
+
+function restoreQuietOverlay(overlay) {
+  let needsSave = false;
+  if (!overlay) return false;
+  if (overlay.practice && state.kids && state.kids[overlay.practice.kidId]) {
+    const row = overlay.practice;
+    const k = state.kids[row.kidId];
+    const p = k.practice;
+    if (p && typeof practiceTimer !== 'undefined' && practiceTimer.running && practiceTimer.kidId === row.kidId) {
+      const live = practiceTimer.baseSec + Math.floor((Date.now() - practiceTimer.startedAt) / 1000);
+      row.sec = Math.max(Number(row.sec) || 0, live);
+    }
+    if (p) {
+      const serverAhead = row.date && p.date && row.date < p.date;
+      if (serverAhead) {
+        if (typeof practiceTimer !== 'undefined' && practiceTimer.running && practiceTimer.kidId === row.kidId) {
+          practiceTimer.baseSec = Number(p.todaySec) || 0;
+          practiceTimer.startedAt = Date.now();
+        }
+      } else {
+        if (row.date && row.date !== p.date) {
+          p.date = row.date;
+          if (!p.history || typeof p.history !== 'object' || Array.isArray(p.history)) p.history = {};
+          p.todaySec = Number(p.history[row.date]) || 0;
+          needsSave = true;
+        }
+        if (!row.date || p.date === row.date) {
+          const merged = mergeQuietCounter(p.todaySec, row.sec);
+          if (merged.adoptBase && typeof practiceTimer !== 'undefined' && practiceTimer.running && practiceTimer.kidId === row.kidId) {
+            practiceTimer.baseSec = merged.sec;
+            practiceTimer.startedAt = Date.now();
+          }
+          if (merged.needsSave) {
+            p.todaySec = merged.sec;
+            if (!p.history || typeof p.history !== 'object' || Array.isArray(p.history)) p.history = {};
+            if ((Number(p.history[p.date]) || 0) < merged.sec) p.history[p.date] = merged.sec;
+            needsSave = true;
+          }
+          if (row.awarded && p.goalDate !== p.date && p.todaySec >= (Number(p.targetMin) || 0) * 60) {
+            p.goalDate = p.date;
+            if (!Array.isArray(k.pointLogs)) k.pointLogs = [];
+            if (typeof addPoints === 'function') addPoints(row.kidId, 10, `完成今日${p.instrument || ''}练习目标`, 'system');
+            needsSave = true;
+          }
+        }
+      }
+    }
+  }
+  if (overlay.puzzle && state.playtime && overlay.puzzle.id) {
+    const row = overlay.puzzle;
+    const cur = state.playtime[row.id];
+    if (cur && cur.date === row.date) {
+      const merged = mergeQuietCounter(cur.usedSec, row.usedSec);
+      if (merged.needsSave) {
+        cur.usedSec = merged.sec;
+        needsSave = true;
+      }
+    }
+  }
+  return needsSave;
+}
+
+// 用服务器的新文档换掉本地，再把本机正在走的练习 / 益智计时补回去。
+// 返回 true 表示补回去的计时还需要再存一次；null 表示这段时间里有人开始改页面，没有覆盖本地。
+async function adoptServerKeepingQuietEdits(seed) {
+  const started = seed || captureQuietOverlay();
+  const data = await api('api/state.php');
+  if (saveUserEdits) return null;
+  const overlay = mergeClockOverlay(started, captureQuietOverlay());
+  applyServerState(data.state, data.profiles, data.revision);
+  stateReady = true;
+  saveErrorShown = false;
+  const needs = restoreQuietOverlay(overlay);
+  render();
+  return needs;
+}
+
 async function reloadAfterConflict() {
   saveDirty = false;
+  saveUserEdits = false;
   try {
-    await loadStateFromServer();
-    render();
+    const needs = await adoptServerKeepingQuietEdits();
+    if (needs) save({ quiet: true });
   } catch (_) { /* 下次再同步 */ }
 }
 
-async function sendState(payload, revision) {
+async function sendState(quietAttempt) {
+  const userEdit = saveUserEdits;
+  saveUserEdits = false;
+  const clockAtSend = captureQuietOverlay();
   try {
+    if (!userEdit && revisionUncertain) {
+      try {
+        const needs = await adoptServerKeepingQuietEdits();
+        revisionUncertain = false;
+        if (needs === null || saveUserEdits) return;
+        if (!needs) {
+          saveDirty = false;
+          return;
+        }
+      } catch (e) {
+        if (e && e.status === 401) return;
+      }
+    }
+    const revision = stateRevision;
+    const payload = JSON.stringify({ state: stateForServer(), revision });
     const res = await fetch('api/state.php', {
       method: 'PUT',
       credentials: 'same-origin',
@@ -337,54 +538,75 @@ async function sendState(payload, revision) {
     if (res.status === 401) {
       session.userId = null;
       stateReady = false;
+      saveDirty = false;
+      saveUserEdits = false;
       toast('登录已过期，请重新输入 PIN', 'err');
       render();
       return;
     }
     if (res.status === 409) {
-      toast(data.error || '家里有人刚保存过，已换成最新内容', 'err');
+      const action = conflictAction(userEdit, !!saveUserEdits, quietAttempt || 0);
+      if (action === 'keep') return;
+      if (action === 'quiet-retry' || action === 'quiet-stop') {
+        const needs = await adoptServerKeepingQuietEdits(clockAtSend);
+        if (needs === null || saveUserEdits) return;
+        if (needs && action === 'quiet-retry') {
+          saveDirty = false;
+          await sendState((quietAttempt || 0) + 1);
+          return;
+        }
+        if (!saveUserEdits) saveDirty = false;
+        return;
+      }
+      toast(data.error || '家里有人刚保存过，请再试一次', 'err');
       await reloadAfterConflict();
       return;
     }
     if (res.status === 403 && /PIN/.test(data.error || '')) {
       saveDirty = false;
+      saveUserEdits = false;
       session.mustChangePin = true;
       render();
       return;
     }
     if (!res.ok || data.ok === false) throw new Error(data.error || '保存失败');
     stateRevision = data.revision;
+    revisionUncertain = false;
     saveErrorShown = false;
-    if (saveDirty) flushSave();
   } catch (e) {
+    if (e && e.status === 401) return;
     saveDirty = true;
+    if (userEdit) saveUserEdits = true;
+    saveRetryLater = true;
     if (!saveErrorShown) {
       saveErrorShown = true;
-      toast(e.message || '保存失败，请检查网络', 'err');
+      toast((e && e.message) || '保存失败，请检查网络', 'err');
     }
-    setTimeout(() => { if (saveDirty && stateReady) flushSave(); }, 4000);
+    setTimeout(() => { if ((saveDirty || saveUserEdits) && stateReady && !session.mustChangePin) flushSave(); }, 4000);
   }
 }
 
 function beaconState() {
   if (!stateReady || !session.userId || session.mustChangePin) return;
-  if (!saveDirty && !saveTimer) return;
+  if (!saveDirty && !saveTimer && !saveUserEdits && !saveRunning) return;
   clearTimeout(saveTimer);
   saveTimer = null;
-  const revision = stateRevision;
-  const payload = JSON.stringify({ state: stateForServer(), revision });
+  let payload;
+  try { payload = JSON.stringify({ state: stateForServer(), revision: stateRevision }); } catch (e) { return; }
   const blob = new Blob([payload], { type: 'application/json' });
   if (navigator.sendBeacon) navigator.sendBeacon('api/state.php', blob);
   else {
     fetch('api/state.php', {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'If-Match': '"' + revision + '"' },
+      headers: { 'Content-Type': 'application/json', 'If-Match': '"' + stateRevision + '"' },
       body: payload,
       keepalive: true,
     }).catch(() => {});
   }
   saveDirty = false;
+  saveUserEdits = false;
+  revisionUncertain = true;
 }
 
 function fileSizeLabel(n) {
@@ -1064,6 +1286,8 @@ async function logout() {
   stateReady = false;
   state = clone(DEFAULT_STATE);
   saveDirty = false;
+  saveUserEdits = false;
+  revisionUncertain = false;
   try {
     const me = await api('api/me.php');
     publicProfiles = indexProfiles(me.profiles);
@@ -1284,17 +1508,17 @@ function init() {
 }
 
 async function refreshIfNewer() {
-  if (!session.userId || !stateReady || document.getElementById('modal')) return;
+  if (!session.userId || !stateReady || session.mustChangePin || document.getElementById('modal')) return;
   try {
-    await flushSave();
-    if (saveDirty) return;
+    if (saveUserEdits || saveDirty || revisionUncertain) {
+      await flushSave();
+      if (saveUserEdits || saveDirty) return;
+    }
     const meta = await api('api/state.php?meta=1');
-    if (meta.revision === stateRevision || saveDirty) return;
-    const data = await api('api/state.php');
-    if (saveDirty) return;
-    applyServerState(data.state, data.profiles, data.revision);
-    stateReady = true;
-    render();
+    if (Number(meta.revision) === Number(stateRevision) || saveUserEdits || saveDirty) return;
+    const needs = await adoptServerKeepingQuietEdits();
+    revisionUncertain = false;
+    if (needs) save({ quiet: true });
   } catch (_) { /* 下次再同步 */ }
 }
 
