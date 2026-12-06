@@ -34,15 +34,18 @@ function puzzleTick() {
   const bar = document.getElementById('puzzle-bar');
   if (bar) bar.style.width = (left / PUZZLE_LIMIT_SEC) * 100 + '%';
   if (left <= 0) {
-    save();
+    save({ quiet: true });
     toast('今天的益智时间用完啦，明天再来玩');
     render();
     return;
   }
-  if (now - puzzleSaveAt > 5000) { save(); puzzleSaveAt = now; }
+  if (now - puzzleSaveAt > 5000) { save({ quiet: true }); puzzleSaveAt = now; }
 }
 setInterval(puzzleTick, 1000);
-document.addEventListener('visibilitychange', () => { puzzleTickAt = Date.now(); if (document.hidden) save(); });
+document.addEventListener('visibilitychange', () => {
+  puzzleTickAt = Date.now();
+  if (document.hidden && puzzleClockActive()) save({ quiet: true });
+});
 
 function puzzleTimeBar() {
   const left = puzzleLeft();

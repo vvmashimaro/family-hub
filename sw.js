@@ -1,8 +1,8 @@
 // 只缓存静态文件。修改静态文件后请把 CACHE 版本号 +1，并一起改 index.html / assets/data.js 里的 ?v=。
 // 不要缓存 api/：家庭数据和文件必须每次向服务器要，也不能把未登录的响应留下来。
 // 安装时只预缓存登录页要用的小文件。地图、大图标和登录后的功能脚本等真正打开时再缓存，避免第一次进门被它们堵住。
-const CACHE = 'family-hub-pro-v11';
-const ASSET_V = '11';
+const CACHE = 'family-hub-pro-v12';
+const ASSET_V = '12';
 const ASSETS = [
   './',
   './index.html',

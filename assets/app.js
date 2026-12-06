@@ -73,7 +73,7 @@ function stopAllTimers() {
     practiceTick();
     clearInterval(practiceTimer.handle);
     practiceTimer.running = false;
-    save();
+    save({ quiet: true });
   }
   if (metro.running) metroStop();
   clearInterval(lb.handle);
