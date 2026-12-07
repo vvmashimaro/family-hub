@@ -187,9 +187,41 @@ SQL 备份不含这些文件的本体。`--yes` 之前如果还想留着旅行�
 - **语言**：背诵清单，以及类似百词斩的每日英语。
 - **积分、商店、益智**：2048 和翻牌（孩子），数独和扫雷（家长也可以玩 2048 和翻牌）。这些益智游戏不计分，每人每天一共 20 分钟，按北京时间换日。点灯机器人和数字华容道仍按原来的规则给积分。
 - **待办、转盘、菜谱、旅行、足迹**：待办可以选「对谁可见」。没有这项，或选了所有人，表示现在和以后的家人都能看到；只勾选一部分，就保持这份名单，新来的家人不会自动加进去。写下这条的人始终能看到和修改自己的待办。看不到的待办，服务器不会发给这个人，也不能被改掉或删掉。旅行可以有多份，左右翻页；行程一行一条；行李按分类；附件上传到服务器。足迹用本地 Leaflet 和本地地图数据，打开足迹时才加载，中国先选省再选城市。
-- **资讯**：列表默认是空的。要放固定文章时，改 `assets/data.js` 里的 `DAILY_NEWS`。
+- **资讯**：爸爸妈妈按分类和日期看最近 30 天的公开文章。见下面的「资讯」。
 - **创业**：爸爸和妈妈各一本，互不读写。
 - **孩子管理、保险箱**：只有家长看得到保险箱。保险箱存在家庭数据里，服务器不会把它发给孩子的登录会话。
+
+## 资讯
+
+爸爸妈妈打开「资讯」，可以按分类（全部、智能体、科技、开源、商业）和日期翻最近 30 天的文章。已读和收藏还是记在家里的数据里，只存文章编号；过期文章的编号，打开这一页时会清掉。点「阅读原文」会在新标签打开原来的网页。
+
+文章不放进家庭文档。它们在同一个数据库的 `news_items` 表里，上次抓取成功的时间在 `news_meta`。平时保存、清空家庭数据，都不会把这些文章清掉。超过 30 天（按北京时间）的会删掉。孩子打不开这个页面，直接请求 `api/news.php` 也是 403。没登录同样是 403。
+
+订阅地址写在 `api/news_lib.php` 里，都是各家公开的 RSS。抓取时只留下标题、摘要、来源、原文链接、发表时间和分类，不下载整篇文章，也不把家里的文档、资料、保险箱或 PIN 发给这些网站。这一步不需要登录。每一路每次最多留下 40 条还在这 30 天里的。
+
+Anthropic 的新闻页没有官方 RSS（试过的地址都是 404，页面里也没有订阅链接）。智能体这一路用 Google DeepMind 的官方博客订阅代替。`https://36kr.com/feed` 在这里拿到的是网页而不是订阅，所以用 `https://www.36kr.com/feed`。GitHub 的 `https://github.blog/feed/` 会跳到 `https://blog.github.com/feed/`，脚本里写的是跳完之后那个地址。
+
+手动跑一次，不要加参数：
+
+```bash
+php /home/ztqsklptop/7-11.space/api/news_fetch.php
+```
+
+浏览器打开 `api/news_fetch.php` 或 `api/news_lib.php` 会直接拒绝。
+
+每天北京时间 08:00 跑。这台 cPanel 的 Cron 时区之前看到的是 EST（UTC-5），所以分钟填 `0`、小时填 `19`。PHP 用 `/usr/local/bin/php`。网站目录是 `/home/ztqsklptop/7-11.space`。日志写在网站外面的 `data_dir`，这台机器上是 `/home/ztqsklptop/family-hub-private/news.log`。Cron 的邮件收件人留空，输出只追加到这个日志，不要把订阅内容寄出去。
+
+```bash
+0 19 * * * /usr/local/bin/php /home/ztqsklptop/7-11.space/api/news_fetch.php >> /home/ztqsklptop/family-hub-private/news.log 2>&1
+```
+
+原来每天备份的那条定时任务不要改。代码部署上去之后，再在 cPanel 里另加这一条。
+
+第一次运行会自己建 `news_items` 和 `news_meta`（`CREATE TABLE IF NOT EXISTS`），不会动已经有的账号、家庭文档、附件或会话。新装时导入 `schema.sql` 也会带上这两张表；再导入一次不会清空它们。
+
+某一路订阅失败时，其他路照常保存。至少成功一路之后，会记下更新时间，并删掉 30 天前的文章。全部失败时不会把更新时间改成这次，文章仍按 30 天清理，避免过期内容留下来。
+
+自测是 `php tools/news_selftest.php` 和 `node tools/news_ui_selftest.js`。它们在 `tools/` 里，不必上传到网站。
 
 ## 文件
 
@@ -199,11 +231,16 @@ assets/                    样式、脚本、地图
 sw.js                      静态文件缓存（不含 api/）
 api/config.example.php    配置样例（复制成 config.php）
 api/backup.php             命令行备份（浏览器打开会拒绝）
+api/news.php               家长读取资讯（孩子和未登录会拒绝）
+api/news_fetch.php         命令行抓取 RSS（浏览器打开会拒绝）
+api/news_lib.php           资讯解析和入库（不要从浏览器打开）
 api/restore.php            命令行恢复（必须带 --file 和 --yes）
 api/backup_lib.php         备份和快照共用逻辑（不要从浏览器打开）
 api/import.php             已关闭，任何请求都拒绝，不会覆盖家庭文档
 api/*.php                  登录、数据、上传、导出
 tools/wipe_keep_avatars.php  命令行清空家庭数据并保留头像（浏览器打开会拒绝，必须带 --yes）
+tools/news_selftest.php    资讯自测（不必部署，浏览器打开会拒绝）
+tools/news_ui_selftest.js  资讯页面自测（不必部署）
 schema.sql                 建表，用 phpMyAdmin 导入
 data/.htaccess             禁止直接访问上传目录
 ```
@@ -222,10 +259,11 @@ data/.htaccess             禁止直接访问上传目录
 | `POST api/upload.php` | 上传一趟已经存在的旅行的附件 |
 | `GET api/file.php?id=` | 登录后打开头像或旅行附件。`&download=1` 为下载 |
 | `DELETE api/file.php?id=` | 删除自己上传的附件；爸爸妈妈也可以删。头像只由本人或家长删除 |
+| `GET api/news.php` | 最近 30 天的资讯。只有爸爸妈妈。孩子和未登录都是 403。不含家庭文档和 PIN |
 | `GET api/export.php` | 设置里下载 JSON 备份 |
 | `api/import.php` | 已关闭。任何请求都返回 403，不读、不写家庭文档 |
 
-表：`users`（角色和 PIN 哈希）、`sessions`、`login_attempts`、`documents`（一份带版本号的 JSON）、`files`（头像和附件的元数据，文件在 `data_dir`）。
+表：`users`（角色和 PIN 哈希）、`sessions`、`login_attempts`、`documents`（一份带版本号的 JSON）、`files`（头像和附件的元数据，文件在 `data_dir`）、`news_items` 和 `news_meta`（家长资讯，不在家庭文档里）。
 
 ## 地图（可选）
 

@@ -7,37 +7,232 @@ function requireParent() {
 }
 
 /* ================= 资讯 ================= */
+let newsFeed = { status: 'idle', items: [], updatedAt: '', error: '' };
+let newsReq = 0;
+let newsDate = 'all';
+
+function resetNewsCache() {
+  newsReq += 1;
+  newsDate = 'all';
+  newsFeed = { status: 'idle', items: [], updatedAt: '', error: '' };
+}
+function newsMarks() {
+  if (!state.parents || typeof state.parents !== 'object') state.parents = {};
+  if (!Array.isArray(state.parents.newsRead)) state.parents.newsRead = [];
+  if (!Array.isArray(state.parents.newsStarred)) state.parents.newsStarred = [];
+  return state.parents;
+}
+function newsHref(u) {
+  const s = String(u || '').trim();
+  if (!/^https?:\/\//i.test(s) || /[\s<>"'`\\]/.test(s)) return '';
+  if (/^(javascript|data|vbscript|file|blob):/i.test(s)) return '';
+  let url;
+  try { url = new URL(s); } catch (e) { return ''; }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return '';
+  if (url.username || url.password) return '';
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return '';
+  if (host.includes(':') || !host.includes('.')) return '';
+  if (/^(0\.0\.0\.0|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[0-1])\.)/.test(host)) return '';
+  return url.href;
+}
+function newsText(s, max) {
+  const t = String(s || '').replace(/\s+/g, ' ').trim();
+  return t.length > max ? t.slice(0, max) : t;
+}
+function newsItemOk(n) {
+  if (!n || typeof n !== 'object') return false;
+  if (!/^[a-f0-9]{32}$/.test(String(n.id || ''))) return false;
+  if (!NEWS_CHANNELS.some((c) => c.key === n.channel && c.key !== 'all')) return false;
+  if (!newsText(n.title, 180)) return false;
+  if (n.summary != null && typeof n.summary !== 'string') return false;
+  if (typeof n.source !== 'string' || !newsText(n.source, 40)) return false;
+  if (!newsHref(n.url)) return false;
+  return !!newsParts(n.publishedAt);
+}
+function newsParts(iso) {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return null;
+  try {
+    const fmt = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Shanghai',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    });
+    const bag = {};
+    fmt.formatToParts(d).forEach((p) => { bag[p.type] = p.value; });
+    if (!bag.year || !bag.month || !bag.day) return null;
+    const hour = String(bag.hour || '00').padStart(2, '0');
+    const minute = String(bag.minute || '00').padStart(2, '0');
+    return {
+      key: `${bag.year}-${bag.month}-${bag.day}`,
+      clock: `${hour}:${minute}`,
+      year: +bag.year,
+      month: +bag.month,
+      day: +bag.day,
+    };
+  } catch (e) {
+    return null;
+  }
+}
+function newsDayText(key) {
+  const today = shanghaiToday();
+  const bits = String(key || '').split('-');
+  if (bits.length !== 3) return '';
+  const md = `${+bits[1]}月${+bits[2]}日`;
+  if (key === today) return `今天 · ${md}`;
+  if (bits[0] !== today.slice(0, 4)) return `${bits[0]}年${md}`;
+  return md;
+}
+function newsUpdatedLabel(iso) {
+  if (!iso) return '还没自动更新过';
+  const p = newsParts(iso);
+  if (!p) return '最近更新过';
+  return `最近更新：${p.month}月${p.day}日 ${p.clock}`;
+}
+function newsChip(channel) {
+  const name = (NEWS_CHANNELS.find((c) => c.key === channel) || {}).name || '';
+  const extra = channel === 'agent' ? ' blue' : channel === 'opensource' ? ' green' : channel === 'tech' ? ' gray' : '';
+  return `<span class="chip${extra}">${esc(name)}</span>`;
+}
+function pruneNewsMarks(items) {
+  const P = newsMarks();
+  const ids = new Set(items.map((n) => n.id));
+  const trim = (list) => list.filter((id) => ids.has(id));
+  const read = trim(P.newsRead);
+  const star = trim(P.newsStarred);
+  const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+  if (!same(read, P.newsRead) || !same(star, P.newsStarred)) {
+    P.newsRead = read;
+    P.newsStarred = star;
+    save();
+  }
+}
+function needsNewsPaint() {
+  return !!(session.userId && isParent() && view && view.space === 'mine' && view.tab && view.tab.mine === 'news');
+}
+function ensureNews(force) {
+  if (!isParent()) return;
+  if (!force && newsFeed.status !== 'idle') return;
+  const req = ++newsReq;
+  newsFeed.status = 'loading';
+  newsFeed.error = '';
+  api('api/news.php').then((data) => {
+    if (req !== newsReq) return;
+    const items = Array.isArray(data.items) ? data.items.filter(newsItemOk) : [];
+    newsFeed.status = 'ready';
+    newsFeed.items = items;
+    newsFeed.updatedAt = typeof data.updatedAt === 'string' ? data.updatedAt : '';
+    pruneNewsMarks(items);
+    if (needsNewsPaint()) render();
+  }).catch((err) => {
+    if (req !== newsReq) return;
+    const message = err && err.message ? String(err.message) : '资讯没有取到';
+    if (newsFeed.items.length) {
+      newsFeed.status = 'ready';
+      if (typeof toast === 'function') toast(message, 'err');
+      return;
+    }
+    newsFeed.status = 'error';
+    newsFeed.error = message;
+    if (needsNewsPaint()) render();
+  });
+}
 function setNewsChannel(c) {
+  if (!state.ui) state.ui = {};
   state.ui.newsChannel = NEWS_CHANNELS.some((x) => x.key === c) ? c : 'all';
+  newsDate = 'all';
   save(); render();
 }
+function setNewsDate(d) {
+  newsDate = d === 'all' || /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? d : 'all';
+  render();
+}
+function newsReload() {
+  if (!isParent()) return;
+  newsFeed.status = 'idle';
+  ensureNews(true);
+  render();
+}
 function newsToggle(listName, id) {
-  const list = state.parents[listName];
+  if (listName !== 'newsRead' && listName !== 'newsStarred') return;
+  if (!/^[a-f0-9]{32}$/.test(String(id || ''))) return;
+  const P = newsMarks();
+  const list = P[listName];
   const i = list.indexOf(id);
-  if (i >= 0) list.splice(i, 1); else list.push(id);
+  if (i >= 0) list.splice(i, 1);
+  else list.push(id);
   save(); render();
 }
 function viewNews() {
-  const ch = state.ui.newsChannel;
-  const P = state.parents;
-  const items = DAILY_NEWS.filter((n) => ch === 'all' || n.channel === ch);
-  const chName = (k) => (NEWS_CHANNELS.find((c) => c.key === k) || {}).name;
-  return `
-  <div class="pill-tabs no-scrollbar">
-    ${NEWS_CHANNELS.map((c) => `<button class="${ch === c.key ? 'on' : ''}" ${act('setNewsChannel', c.key)}>${c.name} <span class="tiny">${c.key === 'all' ? DAILY_NEWS.length : DAILY_NEWS.filter((n) => n.channel === c.key).length}</span></button>`).join('')}
-  </div>
-  <div class="card">
-    <div class="card-title"><h3>📰 今日资讯 · ${fmtDate(Date.now())}</h3><span class="tiny">已读 ${P.newsRead.length}/${DAILY_NEWS.length}</span></div>
-    ${items.length ? items.map((n) => {
+  if (!isParent()) return '<div class="empty">只有爸爸妈妈可以看资讯</div>';
+  ensureNews(false);
+  const P = newsMarks();
+  if (!state.ui) state.ui = {};
+  const ch = NEWS_CHANNELS.some((x) => x.key === state.ui.newsChannel) ? state.ui.newsChannel : 'all';
+  if (newsFeed.status === 'loading' && !newsFeed.items.length) {
+    return `<div class="card"><div class="empty"><span class="e-icon">📰</span>正在取这一个月的资讯…</div></div>`;
+  }
+  if (newsFeed.status === 'error' && !newsFeed.items.length) {
+    return `<div class="card"><div class="empty"><span class="e-icon">📰</span>资讯暂时没有取到。<br>${esc(newsText(newsFeed.error, 80))}</div><div class="center"><button class="btn" ${act('newsReload')}>再试一次</button></div></div>`;
+  }
+  const ready = newsFeed.items.map((n) => ({
+    id: n.id,
+    channel: n.channel,
+    source: newsText(n.source, 40),
+    title: newsText(n.title, 180),
+    summary: newsText(n.summary, 240),
+    href: newsHref(n.url),
+    parts: newsParts(n.publishedAt),
+  })).filter((n) => n.href && n.parts && n.title);
+  const inChannel = ready.filter((n) => ch === 'all' || n.channel === ch);
+  const dateKeys = [];
+  inChannel.forEach((n) => { if (!dateKeys.includes(n.parts.key)) dateKeys.push(n.parts.key); });
+  const activeDate = newsDate !== 'all' && dateKeys.includes(newsDate) ? newsDate : 'all';
+  const shown = activeDate === 'all' ? inChannel : inChannel.filter((n) => n.parts.key === activeDate);
+  const readCount = shown.filter((n) => P.newsRead.includes(n.id)).length;
+  const countOf = (key) => (key === 'all' ? ready.length : ready.filter((n) => n.channel === key).length);
+  let body = '';
+  if (!ready.length) {
+    body = '<div class="empty"><span class="e-icon">📰</span>还没有资讯。<br>每天早上 8 点左右会自己更新。</div>';
+  } else if (!shown.length) {
+    body = `<div class="empty">${ch === 'all' ? '这一天没有新内容' : '这个分类最近没有新内容'}</div>`;
+  } else {
+    let lastDay = '';
+    body = shown.map((n) => {
       const read = P.newsRead.includes(n.id);
       const star = P.newsStarred.includes(n.id);
-      return `<div class="news-item" style="${read ? 'opacity:.6' : ''}">
-        <div class="row between"><span class="chip ${n.channel === 'agent' ? 'blue' : n.channel === 'business' ? '' : n.channel === 'opensource' ? 'green' : 'gray'}">${chName(n.channel)}</span><span class="tiny">${esc(n.source)} · ${n.mins} 分钟读完</span></div>
+      const day = n.parts.key !== lastDay ? `<div class="news-day">${esc(newsDayText(n.parts.key))}</div>` : '';
+      lastDay = n.parts.key;
+      return `${day}<div class="news-item" style="${read ? 'opacity:.62' : ''}">
+        <div class="row between">${newsChip(n.channel)}<span class="tiny">${esc(n.source)} · ${esc(n.parts.clock)}</span></div>
         <h4>${esc(n.title)}</h4>
-        <p class="small muted" style="margin:0">${esc(n.summary)}</p>
-        <div class="row mt" style="margin-top:8px"><button class="btn sm" ${act('newsToggle', 'newsRead', n.id)}>${read ? '↩ 标为未读' : '✓ 已读'}</button><button class="btn sm ${star ? 'primary' : ''}" ${act('newsToggle', 'newsStarred', n.id)}>${star ? '★ 已收藏' : '☆ 收藏'}</button></div>
+        ${n.summary ? `<p class="small muted" style="margin:0">${esc(n.summary)}</p>` : ''}
+        <div class="news-actions">
+          <button class="btn sm" ${act('newsToggle', 'newsRead', n.id)}>${read ? '↩ 标为未读' : '✓ 已读'}</button>
+          <button class="btn sm ${star ? 'primary' : ''}" ${act('newsToggle', 'newsStarred', n.id)}>${star ? '★ 已收藏' : '☆ 收藏'}</button>
+          <a class="btn sm news-link" href="${esc(n.href)}" target="_blank" rel="noopener noreferrer">阅读原文</a>
+        </div>
       </div>`;
-    }).join('') : '<div class="empty">还没有资讯</div>'}
+    }).join('');
+  }
+  const dates = ready.length ? `<div class="pill-tabs wrap">
+    <button class="${activeDate === 'all' ? 'on' : ''}" ${act('setNewsDate', 'all')}>全部日期</button>
+    ${dateKeys.map((key) => `<button class="${activeDate === key ? 'on' : ''}" ${act('setNewsDate', key)}>${esc(newsDayText(key))}</button>`).join('')}
+  </div>` : '';
+  return `
+  <div class="pill-tabs no-scrollbar">
+    ${NEWS_CHANNELS.map((c) => `<button class="${ch === c.key ? 'on' : ''}" ${act('setNewsChannel', c.key)}>${esc(c.name)} <span class="tiny">${countOf(c.key)}</span></button>`).join('')}
+  </div>
+  ${dates}
+  <div class="card">
+    <div class="card-title"><h3>📰 资讯</h3><span class="tiny">已读 ${readCount}/${shown.length}</span></div>
+    <div class="row between news-lead"><span class="tiny">最近 30 天 · ${esc(newsUpdatedLabel(newsFeed.updatedAt))}</span><button class="btn sm ghost" ${act('newsReload')}>刷新</button></div>
+    ${body}
   </div>`;
 }
 

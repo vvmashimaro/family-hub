@@ -80,3 +80,27 @@ INSERT IGNORE INTO users (id, pin_hash, fail_count, locked_until, name, tagline,
 
 INSERT IGNORE INTO documents (id, revision, body, updated_at, updated_by) VALUES
 (1, 1, '{}', UTC_TIMESTAMP(), NULL);
+
+-- Parent news archive. Not part of the family document, so saves and wipes do not remove it.
+-- The fetch job also creates these with CREATE TABLE IF NOT EXISTS. Re-importing does not delete rows.
+-- Items older than 30 days are deleted by api/news_fetch.php.
+CREATE TABLE IF NOT EXISTS news_items (
+  id CHAR(32) NOT NULL,
+  dedupe_key CHAR(64) NOT NULL,
+  channel VARCHAR(16) NOT NULL,
+  source VARCHAR(40) NOT NULL,
+  title VARCHAR(200) NOT NULL,
+  summary VARCHAR(400) NOT NULL,
+  url VARCHAR(500) NOT NULL,
+  published_at DATETIME NOT NULL,
+  fetched_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uniq_news_dedupe (dedupe_key),
+  KEY idx_news_published (published_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS news_meta (
+  id TINYINT UNSIGNED NOT NULL,
+  finished_at DATETIME NULL,
+  PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
