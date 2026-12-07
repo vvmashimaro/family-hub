@@ -14,6 +14,7 @@
  * data_dir 指向网站外的目录时，命令行备份写到 data_dir/backups/，
  * 覆盖前的快照写到 data_dir/backups/snapshots/。网页上的导入已关闭。
  * 这些文件留在服务器上，不要发邮件，也不要放进 git。
+ * 资讯抓取的日志写在 data_dir/news.log。文章在数据库的 news_items 表，不在家庭文档里。
  */
 return [
     'db_host' => 'localhost',

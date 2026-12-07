@@ -1,7 +1,7 @@
 'use strict';
 
 // 改静态文件时和 sw.js 的 CACHE、index.html 里的 ?v= 一起加 1。
-const ASSET_V = '12';
+const ASSET_V = '14';
 const LOGO_W = 336;
 const LOGO_H = 237;
 
@@ -165,8 +165,7 @@ function buildDefaultState() {
 
 const DEFAULT_STATE = buildDefaultState();
 
-// 资讯列表。家里如果想放固定文章，可以在这里加条目；新安装默认是空的。
-const DAILY_NEWS = [];
+// 资讯存在服务器的 news_items 表里，由每天的抓取脚本更新。页面登录后再向 api/news.php 要，不放在这份家庭数据里。
 
 const LIGHTBOT_LEVELS = [
   { name: '第 1 关 · 向前走', rows: ['.....', '.....', '...*.', '.....', '.....'], start: { x: 0, y: 2, d: 1 } },

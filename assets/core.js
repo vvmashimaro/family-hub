@@ -1284,6 +1284,7 @@ async function logout() {
   session.userId = null;
   session.mustChangePin = false;
   stateReady = false;
+  if (typeof resetNewsCache === 'function') resetNewsCache();
   state = clone(DEFAULT_STATE);
   saveDirty = false;
   saveUserEdits = false;

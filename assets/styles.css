@@ -145,6 +145,7 @@ label.field > .input { margin-top: 4px; }
 .map-wait { margin: 0; padding: 48px 16px; text-align: center; color: var(--ink2); }
 #fp-map.leaflet-container > .map-wait { display: none; }
 .pill-tabs { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px 8px; }
+.pill-tabs.wrap { flex-wrap: wrap; overflow: visible; }
 .pill-tabs button {
   flex-shrink: 0; min-height: 44px; padding: 8px 16px; border-radius: 999px;
   border: 1.5px solid var(--line); background: #fff; font-weight: 700; color: var(--ink2);
@@ -300,7 +301,12 @@ input[type=range] { width: 100%; accent-color: var(--brand); height: 32px; }
 /* ---------- misc ---------- */
 .news-item { padding: 14px 0; border-bottom: 1px dashed var(--line); }
 .news-item:last-child { border-bottom: none; }
-.news-item h4 { font-size: 17px; margin: 4px 0; }
+.news-item h4 { font-size: 17px; margin: 6px 0; line-height: 1.4; overflow-wrap: anywhere; }
+.news-item p { overflow-wrap: anywhere; }
+.news-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+a.news-link { text-decoration: none; color: var(--ink); }
+.news-day { margin: 14px 0 0; font-size: 14px; font-weight: 800; color: var(--ink2); }
+.news-lead { margin: -4px 0 8px; }
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; align-items: center; }
 .kv dt { color: var(--ink2); font-size: 14px; }
 .kv dd { margin: 0; font-weight: 600; word-break: break-all; }
