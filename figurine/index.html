@@ -1,0 +1,1529 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>卡通手办 3D 自由旋转预览 - HTML5 交互式展台</title>
+  <style>
+    :root {
+      --bg-top: #f7f8fa;
+      --bg-bottom: #eceff4;
+      --card-bg: rgba(255, 255, 255, 0.86);
+      --card-border: rgba(255, 255, 255, 0.95);
+      --shadow-soft: 0 10px 30px rgba(31, 41, 55, 0.08), 0 2px 8px rgba(31, 41, 55, 0.04);
+      --text-main: #1f2937;
+      --text-sub: #6b7280;
+      --accent: #2563eb;
+      --accent-soft: #eff6ff;
+      --radius-lg: 16px;
+      --radius-md: 10px;
+      --radius-sm: 8px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+      background: linear-gradient(180deg, var(--bg-top) 0%, var(--bg-bottom) 100%);
+      color: var(--text-main);
+      user-select: none;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: grab;
+    }
+    #canvas-container:active {
+      cursor: grabbing;
+    }
+
+    .glass-card {
+      background: var(--card-bg);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--card-border);
+      box-shadow: var(--shadow-soft);
+      border-radius: var(--radius-lg);
+    }
+
+    /* Top Left Panel */
+    .panel-top-left {
+      position: fixed;
+      top: 18px;
+      left: 18px;
+      width: 300px;
+      max-width: calc(100vw - 36px);
+      padding: 16px 18px;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-height: calc(100vh - 240px);
+      overflow-y: auto;
+    }
+
+    .panel-title {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: #111827;
+    }
+
+    .panel-subtitle {
+      font-size: 11px;
+      color: var(--text-sub);
+      margin-top: 2px;
+      line-height: 1.4;
+    }
+
+    .segmented {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      background: #e5e7eb;
+      padding: 3px;
+      border-radius: var(--radius-md);
+      gap: 3px;
+    }
+
+    .segmented button {
+      border: none;
+      background: transparent;
+      padding: 7px 8px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #4b5563;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .segmented button.active {
+      background: #ffffff;
+      color: #111827;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+    }
+
+    .hint-text {
+      font-size: 11.5px;
+      color: var(--text-sub);
+    }
+
+    .divider {
+      height: 1px;
+      background: rgba(15, 23, 42, 0.08);
+      margin: 2px 0;
+    }
+
+    .btn-primary {
+      width: 100%;
+      border: none;
+      background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+      color: #fff;
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 9px 12px;
+      border-radius: var(--radius-md);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.24);
+    }
+    .btn-primary:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 6px 16px rgba(37, 99, 235, 0.32);
+    }
+    .btn-primary:active {
+      transform: translateY(0);
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .btn-sm {
+      flex: 1;
+      min-width: 58px;
+      border: 1px solid rgba(15, 23, 42, 0.12);
+      background: rgba(255, 255, 255, 0.85);
+      color: #374151;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 6px 8px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: all 0.15s ease;
+      text-align: center;
+    }
+    .btn-sm:hover {
+      background: #ffffff;
+      border-color: #2563eb;
+      color: #2563eb;
+    }
+    .btn-sm.active {
+      background: var(--accent-soft);
+      border-color: #2563eb;
+      color: #1d4ed8;
+    }
+
+    .section-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: #4b5563;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .model-badge {
+      font-size: 11px;
+      color: #059669;
+      background: #ecfdf5;
+      border: 1px solid #a7f3d0;
+      border-radius: 6px;
+      padding: 4px 8px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      display: none;
+    }
+
+    #stl-material-box {
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    /* Top Right Telemetry */
+    .panel-top-right {
+      position: fixed;
+      top: 18px;
+      right: 18px;
+      padding: 12px 16px;
+      z-index: 20;
+      min-width: 215px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+    }
+
+    .telemetry-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: #374151;
+    }
+    .telemetry-row span.val {
+      font-weight: 600;
+      color: #111827;
+      margin-left: auto;
+    }
+
+    /* Right Camera Presets */
+    .panel-right-views {
+      position: fixed;
+      right: 18px;
+      top: 50%;
+      transform: translateY(-50%);
+      padding: 8px;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .view-btn {
+      border: 1px solid rgba(15, 23, 42, 0.1);
+      background: rgba(255, 255, 255, 0.9);
+      color: #374151;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 8px 14px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: all 0.18s ease;
+      white-space: nowrap;
+    }
+    .view-btn:hover {
+      background: #ffffff;
+      border-color: #2563eb;
+      color: #2563eb;
+    }
+    .view-btn.active {
+      background: #111827;
+      color: #ffffff;
+      border-color: #111827;
+    }
+
+    /* Bottom Left Tri-view Thumbnails */
+    .panel-bottom-left {
+      position: fixed;
+      left: 18px;
+      bottom: 84px;
+      padding: 10px 12px;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      width: 290px;
+    }
+
+    .triview-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 600;
+      color: #4b5563;
+    }
+
+    .triview-upload-btn {
+      border: none;
+      background: transparent;
+      color: #2563eb;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 2px 4px;
+      border-radius: 4px;
+    }
+    .triview-upload-btn:hover {
+      background: var(--accent-soft);
+    }
+
+    .triview-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .thumb-card {
+      background: #f3f4f6;
+      border: 1.5px solid transparent;
+      border-radius: 10px;
+      overflow: hidden;
+      cursor: pointer;
+      transition: all 0.18s ease;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .thumb-card:hover {
+      border-color: #2563eb;
+      transform: translateY(-2px);
+    }
+    .thumb-card.active {
+      border-color: #111827;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.08);
+    }
+    .thumb-card canvas,
+    .thumb-card img {
+      width: 100%;
+      aspect-ratio: 3 / 4;
+      object-fit: cover;
+      display: block;
+      background: #f9fafb;
+    }
+    .thumb-label {
+      font-size: 10px;
+      font-weight: 600;
+      color: #4b5563;
+      padding: 4px 2px;
+      width: 100%;
+      text-align: center;
+      background: #ffffff;
+    }
+
+    /* Bottom Floating Dock */
+    .panel-bottom-dock {
+      position: fixed;
+      left: 50%;
+      bottom: 18px;
+      transform: translateX(-50%);
+      padding: 10px 16px;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      max-width: calc(100vw - 36px);
+      overflow-x: auto;
+    }
+
+    .dock-btn {
+      border: 1px solid rgba(15, 23, 42, 0.12);
+      background: #ffffff;
+      color: #1f2937;
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 7px 13px;
+      border-radius: 10px;
+      cursor: pointer;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+    }
+    .dock-btn:hover {
+      border-color: #2563eb;
+      color: #2563eb;
+    }
+    .dock-btn.active {
+      background: #111827;
+      color: #ffffff;
+      border-color: #111827;
+    }
+
+    .slider-group {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 105px;
+    }
+    .slider-group label {
+      font-size: 11px;
+      font-weight: 600;
+      color: #4b5563;
+      white-space: nowrap;
+    }
+    .slider-group input[type="range"] {
+      width: 100%;
+      accent-color: #2563eb;
+      cursor: pointer;
+      height: 4px;
+    }
+
+    .zoom-group {
+      display: inline-flex;
+      border: 1px solid rgba(15, 23, 42, 0.12);
+      border-radius: 10px;
+      overflow: hidden;
+      background: #fff;
+    }
+    .zoom-group button {
+      border: none;
+      background: transparent;
+      width: 32px;
+      height: 32px;
+      font-size: 16px;
+      font-weight: 600;
+      color: #374151;
+      cursor: pointer;
+    }
+    .zoom-group button:hover {
+      background: #f3f4f6;
+      color: #2563eb;
+    }
+    .zoom-group button + button {
+      border-left: 1px solid rgba(15, 23, 42, 0.1);
+    }
+
+    /* Drag & Drop Overlay */
+    #drop-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(37, 99, 235, 0.14);
+      backdrop-filter: blur(6px);
+      z-index: 100;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+    #drop-overlay.visible {
+      display: flex;
+    }
+    .drop-box {
+      background: rgba(255, 255, 255, 0.96);
+      border: 2.5px dashed #2563eb;
+      border-radius: 24px;
+      padding: 40px 56px;
+      text-align: center;
+      box-shadow: 0 20px 50px rgba(37, 99, 235, 0.18);
+    }
+    .drop-box h2 {
+      font-size: 20px;
+      color: #1e3a8a;
+      margin-bottom: 8px;
+    }
+    .drop-box p {
+      font-size: 13px;
+      color: #4b5563;
+    }
+
+    /* Toast */
+    #toast {
+      position: fixed;
+      top: 20px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-20px);
+      background: rgba(17, 24, 39, 0.92);
+      color: #fff;
+      padding: 9px 18px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 500;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.25s ease;
+      z-index: 90;
+    }
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    @media (max-width: 900px) {
+      .panel-bottom-left {
+        display: none;
+      }
+      .panel-top-right {
+        display: none;
+      }
+      .panel-top-left {
+        width: 240px;
+        padding: 12px 14px;
+      }
+      .panel-right-views {
+        top: 18px;
+        transform: none;
+      }
+    }
+  </style>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.164.1/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.164.1/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <!-- Top Left Panel -->
+  <aside class="glass-card panel-top-left">
+    <div>
+      <div class="panel-title">卡通手办 3D 自由旋转预览</div>
+      <div class="panel-subtitle">3D MODELING INTERACTIVE REFERENCE / 建模多视角对照</div>
+    </div>
+
+    <div class="segmented" role="tablist">
+      <button id="mode-turntable" class="active" type="button">360° 旋转转台</button>
+      <button id="mode-cross" type="button">3D 十字交叉体</button>
+    </div>
+
+    <div class="hint-text">鼠标左键拖拽旋转 · 滚轮缩放 · 右键平移</div>
+    <div class="divider"></div>
+
+    <input id="model-file-input" type="file" accept=".glb,.gltf,.stl" hidden />
+    <button id="btn-import-model" class="btn-primary" type="button">
+      <span>导入 .GLB / .STL 模型</span>
+    </button>
+    <div id="loaded-model-badge" class="model-badge"></div>
+
+    <div class="section-label">
+      <span>转台底座与朝向修正</span>
+    </div>
+    <div class="btn-row">
+      <button id="btn-toggle-base" class="btn-sm active" type="button">底座：显示</button>
+      <button id="btn-reset-default" class="btn-sm" type="button">恢复默认手办</button>
+    </div>
+    <div class="btn-row">
+      <button class="btn-sm rot-fix" data-axis="x" type="button">X +90°</button>
+      <button class="btn-sm rot-fix" data-axis="y" type="button">Y +90°</button>
+      <button class="btn-sm rot-fix" data-axis="z" type="button">Z +90°</button>
+    </div>
+
+    <div id="stl-material-box">
+      <div class="divider"></div>
+      <div class="section-label"><span>STL 打印材质检查预设</span></div>
+      <div class="btn-row">
+        <button class="btn-sm stl-mat active" data-mat="resin" type="button">哑光树脂白</button>
+        <button class="btn-sm stl-mat" data-mat="clay" type="button">灰模雕塑</button>
+        <button class="btn-sm stl-mat" data-mat="terracotta" type="button">陶土肤色</button>
+        <button class="btn-sm stl-mat" data-mat="plaBlue" type="button">拓竹PLA蓝</button>
+        <button class="btn-sm stl-mat" data-mat="wireframe" type="button">线框检查</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Top Right Telemetry -->
+  <aside class="glass-card panel-top-right">
+    <div class="telemetry-row">
+      <span>视角方位</span>
+      <span id="tel-angle" class="val">3/4前右侧 (45.0°)</span>
+    </div>
+    <div class="telemetry-row">
+      <span>转速</span>
+      <span id="tel-speed" class="val">0.8x</span>
+    </div>
+    <div class="telemetry-row">
+      <span>渲染模式</span>
+      <span id="tel-mode" class="val">3D WebGL PBR</span>
+    </div>
+    <div class="telemetry-row">
+      <span>网格面数</span>
+      <span id="tel-tris" class="val">--</span>
+    </div>
+  </aside>
+
+  <!-- Right Quick Camera Views -->
+  <nav class="glass-card panel-right-views" aria-label="视角预设">
+    <button class="view-btn" data-angle="0" type="button">正面 (0°)</button>
+    <button class="view-btn" data-angle="90" type="button">右侧 (90°)</button>
+    <button class="view-btn" data-angle="180" type="button">背面 (180°)</button>
+    <button class="view-btn" data-angle="270" type="button">左侧 (270°)</button>
+  </nav>
+
+  <!-- Bottom Left Tri-view Thumbnails -->
+  <section class="glass-card panel-bottom-left">
+    <div class="triview-header">
+      <span>三视图联动对照</span>
+      <input id="triview-file-input" type="file" accept="image/*" hidden />
+      <button id="btn-upload-triview" class="triview-upload-btn" type="button">上传自定义三视图</button>
+    </div>
+    <div class="triview-grid">
+      <div class="thumb-card active" data-angle="0">
+        <canvas id="thumb-front" width="150" height="200"></canvas>
+        <div class="thumb-label">FRONT 正面</div>
+      </div>
+      <div class="thumb-card" data-angle="90">
+        <canvas id="thumb-side" width="150" height="200"></canvas>
+        <div class="thumb-label">SIDE 侧面</div>
+      </div>
+      <div class="thumb-card" data-angle="180">
+        <canvas id="thumb-back" width="150" height="200"></canvas>
+        <div class="thumb-label">BACK 背面</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Bottom Control Dock -->
+  <footer class="glass-card panel-bottom-dock">
+    <button id="btn-toggle-rotate" class="dock-btn active" type="button">⏸ 暂停自动旋转</button>
+    <button id="btn-reset-camera" class="dock-btn" type="button">↺ 重置视角</button>
+
+    <div class="slider-group">
+      <label for="slider-speed">旋转速度: <span id="label-speed">0.8x</span></label>
+      <input id="slider-speed" type="range" min="0" max="2.5" step="0.1" value="0.8" />
+    </div>
+
+    <div class="slider-group">
+      <label for="slider-shadow">底座光影</label>
+      <input id="slider-shadow" type="range" min="0.2" max="1.8" step="0.05" value="1.0" />
+    </div>
+
+    <div class="zoom-group">
+      <button id="btn-zoom-in" type="button" title="放大">+</button>
+      <button id="btn-zoom-out" type="button" title="缩小">−</button>
+    </div>
+
+    <div class="slider-group" style="min-width: 115px;">
+      <label for="slider-azimuth">360° 手动微调</label>
+      <input id="slider-azimuth" type="range" min="0" max="360" step="1" value="35" />
+    </div>
+  </footer>
+
+  <!-- Full-window Drag & Drop Overlay -->
+  <div id="drop-overlay">
+    <div class="drop-box">
+      <h2>松开鼠标以导入 3D 模型</h2>
+      <p>支持 .glb / .gltf（带贴图）与 .stl（拓竹切片模型），将自动居中并适配转台</p>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+
+    // --- State ---
+    const state = {
+      mode: 'turntable', // 'turntable' | 'cross'
+      autoRotate: true,
+      rotateSpeed: 0.8,
+      showBase: true,
+      isCustomModel: false,
+      isSTL: false,
+      stlPreset: 'resin',
+      targetAzimuth: null,
+      customTriViewCanvases: null
+    };
+
+    const BASE_TOP_Y = 0.22;
+    const TARGET_MODEL_HEIGHT = 2.25;
+
+    // --- Toast Helper ---
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+    }
+
+    // --- Scene Setup ---
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xf2f4f8);
+    scene.fog = new THREE.Fog(0xf2f4f8, 12, 28);
+
+    const camera = new THREE.PerspectiveCamera(36, window.innerWidth / window.innerHeight, 0.05, 100);
+    camera.position.set(2.4, 2.0, 4.1);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    container.appendChild(renderer.domElement);
+
+    // Studio Environment Reflection (PBR)
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = 0.55;
+
+    // Controls
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.target.set(0, 1.25, 0);
+    controls.minDistance = 1.8;
+    controls.maxDistance = 10.5;
+    controls.maxPolarAngle = Math.PI / 2 - 0.02;
+
+    // Lights
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0xdbe2ef, 0.85);
+    scene.add(hemiLight);
+
+    const keyLight = new THREE.DirectionalLight(0xfffaf0, 1.45);
+    keyLight.position.set(4.5, 7.5, 5.0);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.camera.near = 1;
+    keyLight.shadow.camera.far = 20;
+    const d = 3.2;
+    keyLight.shadow.camera.left = -d;
+    keyLight.shadow.camera.right = d;
+    keyLight.shadow.camera.top = d;
+    keyLight.shadow.camera.bottom = -d;
+    keyLight.shadow.bias = -0.0005;
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0xdbeafe, 0.7);
+    rimLight.position.set(-4.5, 4.0, -4.5);
+    scene.add(rimLight);
+
+    // Studio Floor & Subtle Grid
+    const floorGeo = new THREE.PlaneGeometry(40, 40);
+    const floorMat = new THREE.ShadowMaterial({ opacity: 0.18 });
+    const shadowFloor = new THREE.Mesh(floorGeo, floorMat);
+    shadowFloor.rotation.x = -Math.PI / 2;
+    shadowFloor.receiveShadow = true;
+    scene.add(shadowFloor);
+
+    const gridHelper = new THREE.GridHelper(16, 32, 0xd1d5db, 0xe5e7eb);
+    gridHelper.position.y = 0.002;
+    gridHelper.material.transparent = true;
+    gridHelper.material.opacity = 0.65;
+    scene.add(gridHelper);
+
+    // --- Root Groups ---
+    const turntableGroup = new THREE.Group();
+    scene.add(turntableGroup);
+
+    const pedestalGroup = new THREE.Group();
+    turntableGroup.add(pedestalGroup);
+
+    const modelHolder = new THREE.Group();
+    turntableGroup.add(modelHolder);
+
+    const crossHolder = new THREE.Group();
+    crossHolder.visible = false;
+    turntableGroup.add(crossHolder);
+
+    // --- Build Pedestal Base ---
+    function buildPedestal() {
+      const baseMat = new THREE.MeshStandardMaterial({
+        color: 0xeae5dc,
+        roughness: 0.62,
+        metalness: 0.04
+      });
+      const lowerCyl = new THREE.Mesh(new THREE.CylinderGeometry(1.06, 1.12, 0.14, 64), baseMat);
+      lowerCyl.position.y = 0.07;
+      lowerCyl.castShadow = true;
+      lowerCyl.receiveShadow = true;
+      pedestalGroup.add(lowerCyl);
+
+      const upperCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.99, 0.08, 64), baseMat);
+      upperCyl.position.y = 0.18;
+      upperCyl.castShadow = true;
+      upperCyl.receiveShadow = true;
+      pedestalGroup.add(upperCyl);
+
+      const ringGeo = new THREE.TorusGeometry(0.96, 0.012, 12, 64);
+      const ringMat = new THREE.MeshStandardMaterial({ color: 0xd6cfc3, roughness: 0.5 });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 0.22;
+      pedestalGroup.add(ring);
+    }
+    buildPedestal();
+
+    // --- Texture Generators for Default Figurine ---
+    function createShirtTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#f6f1e4';
+      ctx.fillRect(0, 0, 512, 512);
+
+      // Front print positioned around center
+      ctx.save();
+      ctx.translate(256, 250);
+      ctx.fillStyle = '#d97736';
+      ctx.font = 'bold 28px Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('CUTE FISH', 0, -42);
+
+      // Cute orange fish illustration
+      ctx.fillStyle = '#f59e56';
+      ctx.strokeStyle = '#c25e22';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(8, 8, 46, 28, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Tail
+      ctx.beginPath();
+      ctx.moveTo(-36, 8);
+      ctx.lineTo(-62, -14);
+      ctx.lineTo(-56, 8);
+      ctx.lineTo(-62, 30);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Eye
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(32, 2, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#1f2937';
+      ctx.beginPath();
+      ctx.arc(34, 2, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function createSoccerTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#f5f5f4';
+      ctx.fillRect(0, 0, 512, 256);
+
+      ctx.fillStyle = '#1f2937';
+      ctx.strokeStyle = '#9ca3af';
+      ctx.lineWidth = 2;
+
+      const pts = [
+        [64, 64], [192, 64], [320, 64], [448, 64],
+        [128, 128], [256, 128], [384, 128], [0, 128], [512, 128],
+        [64, 192], [192, 192], [320, 192], [448, 192]
+      ];
+      pts.forEach(([x, y]) => {
+        ctx.beginPath();
+        for (let i = 0; i < 5; i++) {
+          const a = (i * 2 * Math.PI) / 5 - Math.PI / 2;
+          const r = 24;
+          const px = x + Math.cos(a) * r;
+          const py = y + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      });
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    // --- Procedural Default Figurine ---
+    function createDefaultFigurine() {
+      const g = new THREE.Group();
+
+      const skinMat = new THREE.MeshStandardMaterial({ color: 0xf7cbb0, roughness: 0.55 });
+      const hairMat = new THREE.MeshStandardMaterial({ color: 0x2a2626, roughness: 0.45 });
+      const shirtMat = new THREE.MeshStandardMaterial({ map: createShirtTexture(), roughness: 0.72 });
+      const plainShirtMat = new THREE.MeshStandardMaterial({ color: 0xf6f1e4, roughness: 0.72 });
+      const skirtMat = new THREE.MeshStandardMaterial({ color: 0xb7d0e8, roughness: 0.7 });
+      const pantsMat = new THREE.MeshStandardMaterial({ color: 0x2c5c75, roughness: 0.65 });
+      const shoeMat = new THREE.MeshStandardMaterial({ color: 0xf3f4f6, roughness: 0.5 });
+      const eyeMat = new THREE.MeshStandardMaterial({ color: 0x231815, roughness: 0.15 });
+      const whiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.1 });
+      const blushMat = new THREE.MeshStandardMaterial({ color: 0xf4978e, roughness: 0.8, transparent: true, opacity: 0.5 });
+
+      const addMesh = (geo, mat, pos, rot = [0, 0, 0], scale = [1, 1, 1]) => {
+        const m = new THREE.Mesh(geo, mat);
+        m.position.set(...pos);
+        m.rotation.set(...rot);
+        m.scale.set(...scale);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        g.add(m);
+        return m;
+      };
+
+      // Soccer ball under left foot (viewer's right, +X)
+      const ballMat = new THREE.MeshStandardMaterial({ map: createSoccerTexture(), roughness: 0.42 });
+      addMesh(new THREE.SphereGeometry(0.24, 32, 32), ballMat, [0.34, 0.24, 0.04]);
+
+      // Standing Right Leg (viewer's left, -X)
+      addMesh(new THREE.CylinderGeometry(0.085, 0.068, 0.68, 20), pantsMat, [-0.20, 0.48, 0]);
+      // Right Sneaker
+      addMesh(new THREE.BoxGeometry(0.18, 0.12, 0.30), shoeMat, [-0.20, 0.08, 0.05]);
+      addMesh(new THREE.SphereGeometry(0.09, 16, 16), shoeMat, [-0.20, 0.08, 0.17], [0, 0, 0], [1, 0.65, 1]);
+
+      // Raised Left Leg (resting on soccer ball)
+      addMesh(new THREE.CylinderGeometry(0.09, 0.08, 0.44, 20), pantsMat, [0.16, 0.82, 0.14], [0.55, 0, -0.78]);
+      addMesh(new THREE.CylinderGeometry(0.075, 0.065, 0.36, 20), pantsMat, [0.34, 0.66, 0.12], [0.15, 0, 0]);
+      // Left Sneaker on soccer ball
+      addMesh(new THREE.BoxGeometry(0.18, 0.12, 0.30), shoeMat, [0.34, 0.51, 0.12], [0.05, 0.12, 0]);
+      addMesh(new THREE.SphereGeometry(0.09, 16, 16), shoeMat, [0.35, 0.51, 0.24], [0, 0, 0], [1, 0.65, 1]);
+
+      // Skirt Hem
+      addMesh(new THREE.CylinderGeometry(0.28, 0.34, 0.22, 32), skirtMat, [0, 0.88, 0]);
+
+      // Torso (T-shirt)
+      const torso = addMesh(new THREE.CylinderGeometry(0.22, 0.29, 0.58, 32), shirtMat, [0, 1.22, 0]);
+      torso.rotation.y = -Math.PI / 2;
+
+      // Sleeves & Arms
+      // Right arm (hand on hip)
+      addMesh(new THREE.CylinderGeometry(0.09, 0.10, 0.24, 20), plainShirtMat, [-0.28, 1.38, 0], [0, 0, -0.65]);
+      addMesh(new THREE.CylinderGeometry(0.058, 0.052, 0.28, 16), skinMat, [-0.39, 1.24, 0.03], [0.1, 0, -0.55]);
+      addMesh(new THREE.CylinderGeometry(0.052, 0.048, 0.25, 16), skinMat, [-0.34, 1.07, 0.08], [0.25, 0, 0.82]);
+      addMesh(new THREE.SphereGeometry(0.065, 16, 16), skinMat, [-0.23, 1.02, 0.12]);
+
+      // Left arm (hand toward knee)
+      addMesh(new THREE.CylinderGeometry(0.09, 0.10, 0.24, 20), plainShirtMat, [0.27, 1.38, 0], [0, 0, 0.5]);
+      addMesh(new THREE.CylinderGeometry(0.058, 0.05, 0.42, 16), skinMat, [0.33, 1.12, 0.06], [-0.15, 0, 0.18]);
+      addMesh(new THREE.SphereGeometry(0.062, 16, 16), skinMat, [0.35, 0.90, 0.10]);
+
+      // Neck
+      addMesh(new THREE.CylinderGeometry(0.08, 0.09, 0.14, 20), skinMat, [0, 1.54, 0]);
+
+      // Head (Chibi proportion)
+      addMesh(new THREE.SphereGeometry(0.36, 36, 36), skinMat, [0, 1.88, 0], [0, 0, 0], [1.02, 0.96, 0.98]);
+
+      // Ears
+      addMesh(new THREE.SphereGeometry(0.065, 16, 16), skinMat, [-0.36, 1.86, -0.02], [0, 0, 0], [0.7, 1.1, 0.7]);
+      addMesh(new THREE.SphereGeometry(0.065, 16, 16), skinMat, [0.36, 1.86, -0.02], [0, 0, 0], [0.7, 1.1, 0.7]);
+
+      // Eyes & Highlights
+      [-0.13, 0.13].forEach((ex) => {
+        addMesh(new THREE.SphereGeometry(0.052, 20, 20), eyeMat, [ex, 1.88, 0.32]);
+        addMesh(new THREE.SphereGeometry(0.018, 12, 12), whiteMat, [ex + 0.018, 1.90, 0.365]);
+        addMesh(new THREE.SphereGeometry(0.055, 16, 16), blushMat, [ex * 1.45, 1.79, 0.30], [0, 0, 0], [1.1, 0.6, 0.3]);
+      });
+
+      // Nose & Smile
+      addMesh(new THREE.SphereGeometry(0.024, 12, 12), skinMat, [0, 1.82, 0.355]);
+      const smileCurve = new THREE.TorusGeometry(0.055, 0.012, 10, 24, Math.PI);
+      const smileMat = new THREE.MeshStandardMaterial({ color: 0xc97b63, roughness: 0.6 });
+      addMesh(smileCurve, smileMat, [0, 1.76, 0.33], [0.2, 0, Math.PI]);
+
+      // Hair Cap & Shoulder-Length Bob
+      addMesh(new THREE.SphereGeometry(0.385, 36, 36, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat, [0, 1.91, -0.02]);
+      // Back Hair Curtain
+      addMesh(new THREE.CylinderGeometry(0.37, 0.42, 0.52, 32, 1, false, Math.PI * 0.62, Math.PI * 1.76), hairMat, [0, 1.66, -0.05]);
+      // Bangs
+      for (let i = -2; i <= 2; i++) {
+        addMesh(
+          new THREE.CapsuleGeometry(0.055, 0.12, 8, 12),
+          hairMat,
+          [i * 0.09, 2.08, 0.30 - Math.abs(i) * 0.03],
+          [0.25, 0, i * -0.06]
+        );
+      }
+      // Side Hair Strands
+      [-0.34, 0.34].forEach((sx) => {
+        addMesh(new THREE.CapsuleGeometry(0.075, 0.38, 10, 16), hairMat, [sx, 1.68, 0.08], [0.05, 0, sx > 0 ? -0.1 : 0.1]);
+      });
+
+      return g;
+    }
+
+    // --- Model Management & Normalization ---
+    let currentModel = null;
+    let stlMeshRef = null;
+
+    function disposeObject(obj) {
+      if (!obj) return;
+      obj.traverse((child) => {
+        if (child.isMesh) {
+          if (child.geometry) child.geometry.dispose();
+          const mats = Array.isArray(child.material) ? child.material : [child.material];
+          mats.forEach((m) => {
+            if (!m) return;
+            Object.values(m).forEach((v) => {
+              if (v && v.isTexture) v.dispose();
+            });
+            m.dispose();
+          });
+        }
+      });
+    }
+
+    function countTriangles(obj) {
+      let tris = 0;
+      obj.traverse((child) => {
+        if (child.isMesh && child.geometry) {
+          const geo = child.geometry;
+          if (geo.index) tris += geo.index.count / 3;
+          else if (geo.attributes.position) tris += geo.attributes.position.count / 3;
+        }
+      });
+      return Math.round(tris);
+    }
+
+    function normalizeAndPlaceModel(obj) {
+      obj.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(obj);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+
+      const maxDim = Math.max(size.x, size.y, size.z) || 1;
+      const scale = TARGET_MODEL_HEIGHT / maxDim;
+      obj.scale.multiplyScalar(scale);
+
+      obj.updateMatrixWorld(true);
+      const scaledBox = new THREE.Box3().setFromObject(obj);
+      const scaledCenter = new THREE.Vector3();
+      scaledBox.getCenter(scaledCenter);
+
+      obj.position.x -= scaledCenter.x;
+      obj.position.z -= scaledCenter.z;
+      const groundY = state.showBase ? BASE_TOP_Y : 0;
+      obj.position.y += groundY - scaledBox.min.y;
+    }
+
+    function realignModelY() {
+      if (!currentModel) return;
+      currentModel.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(currentModel);
+      const groundY = state.showBase ? BASE_TOP_Y : 0;
+      currentModel.position.y += groundY - box.min.y;
+    }
+
+    function setActiveModel(newObj, options = {}) {
+      if (currentModel) {
+        modelHolder.remove(currentModel);
+        disposeObject(currentModel);
+      }
+      currentModel = newObj;
+      modelHolder.add(currentModel);
+
+      normalizeAndPlaceModel(currentModel);
+
+      state.isCustomModel = Boolean(options.isCustom);
+      state.isSTL = Boolean(options.isSTL);
+      stlMeshRef = options.stlMesh || null;
+
+      const badge = document.getElementById('loaded-model-badge');
+      if (state.isCustomModel && options.fileName) {
+        badge.textContent = `已加载: ${options.fileName}`;
+        badge.style.display = 'block';
+      } else {
+        badge.style.display = 'none';
+      }
+
+      document.getElementById('stl-material-box').style.display = state.isSTL ? 'flex' : 'none';
+      document.getElementById('tel-tris').textContent = countTriangles(currentModel).toLocaleString() + ' 面';
+
+      if (!state.customTriViewCanvases) {
+        setTimeout(captureTriViewThumbnails, 80);
+      }
+      if (state.mode === 'cross') {
+        rebuildCrossPlanes();
+      }
+    }
+
+    // Load default figurine initially
+    setActiveModel(createDefaultFigurine(), { isCustom: false, isSTL: false });
+
+    // --- STL Material Presets ---
+    function getSTLMaterial(preset) {
+      switch (preset) {
+        case 'clay':
+          return new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.72, metalness: 0.05 });
+        case 'terracotta':
+          return new THREE.MeshStandardMaterial({ color: 0xd99b82, roughness: 0.65, metalness: 0.04 });
+        case 'plaBlue':
+          return new THREE.MeshStandardMaterial({ color: 0x60a5fa, roughness: 0.42, metalness: 0.08 });
+        case 'wireframe':
+          return new THREE.MeshStandardMaterial({ color: 0x2563eb, wireframe: true });
+        case 'resin':
+        default:
+          return new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.48, metalness: 0.04 });
+      }
+    }
+
+    // --- File Loading (.glb / .gltf / .stl) ---
+    const gltfLoader = new GLTFLoader();
+    const stlLoader = new STLLoader();
+
+    function handleModelFile(file) {
+      if (!file) return;
+      const ext = file.name.split('.').pop().toLowerCase();
+      if (!['glb', 'gltf', 'stl'].includes(ext)) {
+        showToast('请上传 .glb、.gltf 或 .stl 格式的 3D 模型文件');
+        return;
+      }
+
+      showToast(`正在解析 ${file.name}...`);
+      const reader = new FileReader();
+
+      if (ext === 'stl') {
+        reader.onload = (e) => {
+          try {
+            const geometry = stlLoader.parse(e.target.result);
+            geometry.computeVertexNormals();
+            const mat = getSTLMaterial(state.stlPreset);
+            const mesh = new THREE.Mesh(geometry, mat);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            // Many CAD/Bambu STL exports are Z-up; rotate -90° on X by default
+            mesh.rotation.x = -Math.PI / 2;
+            const wrapper = new THREE.Group();
+            wrapper.add(mesh);
+            setActiveModel(wrapper, { isCustom: true, isSTL: true, stlMesh: mesh, fileName: file.name });
+            showToast(`已成功导入 STL 模型：${file.name}`);
+          } catch (err) {
+            console.error(err);
+            showToast('STL 文件解析失败，请检查文件是否损坏');
+          }
+        };
+        reader.readAsArrayBuffer(file);
+      } else {
+        const url = URL.createObjectURL(file);
+        gltfLoader.load(
+          url,
+          (gltf) => {
+            URL.revokeObjectURL(url);
+            const root = gltf.scene || gltf.scenes[0];
+            root.traverse((c) => {
+              if (c.isMesh) {
+                c.castShadow = true;
+                c.receiveShadow = true;
+              }
+            });
+            const wrapper = new THREE.Group();
+            wrapper.add(root);
+            setActiveModel(wrapper, { isCustom: true, isSTL: false, fileName: file.name });
+            showToast(`已成功导入 GLB/GLTF 模型：${file.name}`);
+          },
+          undefined,
+          (err) => {
+            URL.revokeObjectURL(url);
+            console.error(err);
+            showToast('GLB/GLTF 文件解析失败');
+          }
+        );
+      }
+    }
+
+    // --- Tri-View Capture & 3D Cross Planes ---
+    function captureTriViewThumbnails() {
+      const savedPos = camera.position.clone();
+      const savedTarget = controls.target.clone();
+      const savedRotY = turntableGroup.rotation.y;
+      const savedMode = state.mode;
+
+      turntableGroup.rotation.y = 0;
+      modelHolder.visible = true;
+      crossHolder.visible = false;
+
+      const views = [
+        { id: 'thumb-front', angle: 0 },
+        { id: 'thumb-side', angle: Math.PI / 2 },
+        { id: 'thumb-back', angle: Math.PI }
+      ];
+
+      const dist = 4.2;
+      const camY = 1.42;
+
+      views.forEach(({ id, angle }) => {
+        camera.position.set(Math.sin(angle) * dist, camY, Math.cos(angle) * dist);
+        camera.lookAt(0, 1.25, 0);
+        renderer.render(scene, camera);
+
+        const targetCanvas = document.getElementById(id);
+        const ctx = targetCanvas.getContext('2d');
+        const src = renderer.domElement;
+        const cropH = src.height * 0.76;
+        const cropW = cropH * (3 / 4);
+        const sx = (src.width - cropW) / 2;
+        const sy = (src.height - cropH) / 2;
+        ctx.clearRect(0, 0, targetCanvas.width, targetCanvas.height);
+        ctx.drawImage(src, sx, sy, cropW, cropH, 0, 0, targetCanvas.width, targetCanvas.height);
+      });
+
+      camera.position.copy(savedPos);
+      controls.target.copy(savedTarget);
+      turntableGroup.rotation.y = savedRotY;
+      modelHolder.visible = savedMode === 'turntable';
+      crossHolder.visible = savedMode === 'cross';
+      controls.update();
+    }
+
+    function rebuildCrossPlanes() {
+      while (crossHolder.children.length > 0) {
+        const child = crossHolder.children[0];
+        crossHolder.remove(child);
+        disposeObject(child);
+      }
+
+      const frontCanvas = document.getElementById('thumb-front');
+      const sideCanvas = document.getElementById('thumb-side');
+
+      const frontTex = new THREE.CanvasTexture(frontCanvas);
+      frontTex.colorSpace = THREE.SRGBColorSpace;
+      const sideTex = new THREE.CanvasTexture(sideCanvas);
+      sideTex.colorSpace = THREE.SRGBColorSpace;
+
+      const planeGeo = new THREE.PlaneGeometry(1.75, 2.33);
+      const makeMat = (map) =>
+        new THREE.MeshStandardMaterial({
+          map,
+          side: THREE.DoubleSide,
+          roughness: 0.7,
+          transparent: true,
+          opacity: 0.96
+        });
+
+      const yCenter = (state.showBase ? BASE_TOP_Y : 0) + 1.16;
+
+      const frontPlane = new THREE.Mesh(planeGeo, makeMat(frontTex));
+      frontPlane.position.y = yCenter;
+      frontPlane.castShadow = true;
+      crossHolder.add(frontPlane);
+
+      const sidePlane = new THREE.Mesh(planeGeo, makeMat(sideTex));
+      sidePlane.position.y = yCenter;
+      sidePlane.rotation.y = Math.PI / 2;
+      sidePlane.castShadow = true;
+      crossHolder.add(sidePlane);
+    }
+
+    // Custom Tri-View Image Upload (Auto-Slice into Front / Side / Back)
+    function handleTriViewImage(file) {
+      if (!file) return;
+      const img = new Image();
+      img.onload = () => {
+        const w = img.naturalWidth;
+        const h = img.naturalHeight;
+        const sliceW = w / 3;
+        const ids = ['thumb-front', 'thumb-side', 'thumb-back'];
+        ids.forEach((id, idx) => {
+          const canvas = document.getElementById(id);
+          const ctx = canvas.getContext('2d');
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, idx * sliceW, h * 0.12, sliceW, h * 0.82, 0, 0, canvas.width, canvas.height);
+        });
+        state.customTriViewCanvases = true;
+        if (state.mode === 'cross') rebuildCrossPlanes();
+        showToast('已载入自定义三视图并自动切片对照');
+        URL.revokeObjectURL(img.src);
+      };
+      img.src = URL.createObjectURL(file);
+    }
+
+    // --- Camera Smooth Snap ---
+    function snapToAngleDeg(deg) {
+      state.autoRotate = false;
+      updateRotateBtnUI();
+      const rad = THREE.MathUtils.degToRad(deg);
+      const offset = camera.position.clone().sub(controls.target);
+      const radius = Math.hypot(offset.x, offset.z) || 4.0;
+      const y = offset.y;
+
+      const startPos = camera.position.clone();
+      const endPos = new THREE.Vector3(
+        controls.target.x + Math.sin(rad) * radius,
+        controls.target.y + y,
+        controls.target.z + Math.cos(rad) * radius
+      );
+      const startRotY = turntableGroup.rotation.y;
+
+      const startTime = performance.now();
+      const duration = 420;
+      function step(now) {
+        const t = Math.min((now - startTime) / duration, 1);
+        const ease = 1 - Math.pow(1 - t, 3);
+        camera.position.lerpVectors(startPos, endPos, ease);
+        turntableGroup.rotation.y = startRotY * (1 - ease);
+        controls.update();
+        if (t < 1) requestAnimationFrame(step);
+      }
+      requestAnimationFrame(step);
+    }
+
+    // --- UI Wiring ---
+    const btnTurntable = document.getElementById('mode-turntable');
+    const btnCross = document.getElementById('mode-cross');
+
+    btnTurntable.addEventListener('click', () => {
+      state.mode = 'turntable';
+      btnTurntable.classList.add('active');
+      btnCross.classList.remove('active');
+      modelHolder.visible = true;
+      crossHolder.visible = false;
+      document.getElementById('tel-mode').textContent = '3D WebGL PBR';
+    });
+
+    btnCross.addEventListener('click', () => {
+      state.mode = 'cross';
+      btnCross.classList.add('active');
+      btnTurntable.classList.remove('active');
+      rebuildCrossPlanes();
+      modelHolder.visible = false;
+      crossHolder.visible = true;
+      document.getElementById('tel-mode').textContent = '3D 十字交叉体';
+    });
+
+    // Import Model Button
+    const modelInput = document.getElementById('model-file-input');
+    document.getElementById('btn-import-model').addEventListener('click', () => modelInput.click());
+    modelInput.addEventListener('change', (e) => {
+      if (e.target.files[0]) handleModelFile(e.target.files[0]);
+      modelInput.value = '';
+    });
+
+    // Drag & Drop
+    const dropOverlay = document.getElementById('drop-overlay');
+    let dragCounter = 0;
+    window.addEventListener('dragenter', (e) => {
+      e.preventDefault();
+      dragCounter++;
+      dropOverlay.classList.add('visible');
+    });
+    window.addEventListener('dragover', (e) => e.preventDefault());
+    window.addEventListener('dragleave', (e) => {
+      e.preventDefault();
+      dragCounter--;
+      if (dragCounter <= 0) {
+        dragCounter = 0;
+        dropOverlay.classList.remove('visible');
+      }
+    });
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dragCounter = 0;
+      dropOverlay.classList.remove('visible');
+      const file = e.dataTransfer.files[0];
+      if (file) {
+        if (file.type.startsWith('image/')) handleTriViewImage(file);
+        else handleModelFile(file);
+      }
+    });
+
+    // Base Toggle
+    const btnToggleBase = document.getElementById('btn-toggle-base');
+    btnToggleBase.addEventListener('click', () => {
+      state.showBase = !state.showBase;
+      pedestalGroup.visible = state.showBase;
+      btnToggleBase.textContent = state.showBase ? '底座：显示' : '底座：隐藏';
+      btnToggleBase.classList.toggle('active', state.showBase);
+      realignModelY();
+      if (state.mode === 'cross') rebuildCrossPlanes();
+    });
+
+    // Reset to Default Figurine
+    document.getElementById('btn-reset-default').addEventListener('click', () => {
+      state.customTriViewCanvases = null;
+      setActiveModel(createDefaultFigurine(), { isCustom: false, isSTL: false });
+      showToast('已恢复默认足球卡通手办');
+    });
+
+    // 90° Orientation Fixes
+    document.querySelectorAll('.rot-fix').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!currentModel) return;
+        const axis = btn.dataset.axis;
+        if (axis === 'x') currentModel.rotation.x += Math.PI / 2;
+        if (axis === 'y') currentModel.rotation.y += Math.PI / 2;
+        if (axis === 'z') currentModel.rotation.z += Math.PI / 2;
+        realignModelY();
+      });
+    });
+
+    // STL Material Presets
+    document.querySelectorAll('.stl-mat').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!stlMeshRef) return;
+        document.querySelectorAll('.stl-mat').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.stlPreset = btn.dataset.mat;
+        if (stlMeshRef.material) stlMeshRef.material.dispose();
+        stlMeshRef.material = getSTLMaterial(state.stlPreset);
+      });
+    });
+
+    // Quick Views & Thumbnails
+    document.querySelectorAll('.view-btn, .thumb-card').forEach((el) => {
+      el.addEventListener('click', () => {
+        const deg = parseFloat(el.dataset.angle);
+        snapToAngleDeg(deg);
+      });
+    });
+
+    // Upload Custom Tri-view Sheet
+    const triInput = document.getElementById('triview-file-input');
+    document.getElementById('btn-upload-triview').addEventListener('click', () => triInput.click());
+    triInput.addEventListener('change', (e) => {
+      if (e.target.files[0]) handleTriViewImage(e.target.files[0]);
+      triInput.value = '';
+    });
+
+    // Bottom Dock Controls
+    const btnToggleRotate = document.getElementById('btn-toggle-rotate');
+    function updateRotateBtnUI() {
+      btnToggleRotate.textContent = state.autoRotate ? '⏸ 暂停自动旋转' : '▶ 开启自动旋转';
+      btnToggleRotate.classList.toggle('active', state.autoRotate);
+    }
+    btnToggleRotate.addEventListener('click', () => {
+      state.autoRotate = !state.autoRotate;
+      updateRotateBtnUI();
+    });
+
+    document.getElementById('btn-reset-camera').addEventListener('click', () => {
+      camera.position.set(2.4, 2.0, 4.1);
+      controls.target.set(0, 1.25, 0);
+      turntableGroup.rotation.y = 0;
+      controls.update();
+      showToast('已重置默认视角');
+    });
+
+    const sliderSpeed = document.getElementById('slider-speed');
+    sliderSpeed.addEventListener('input', (e) => {
+      state.rotateSpeed = parseFloat(e.target.value);
+      const txt = state.rotateSpeed.toFixed(1) + 'x';
+      document.getElementById('label-speed').textContent = txt;
+      document.getElementById('tel-speed').textContent = txt;
+    });
+
+    document.getElementById('slider-shadow').addEventListener('input', (e) => {
+      const val = parseFloat(e.target.value);
+      keyLight.intensity = 1.45 * val;
+      floorMat.opacity = Math.min(0.36, 0.18 * val);
+    });
+
+    function zoomCamera(factor) {
+      const offset = camera.position.clone().sub(controls.target);
+      const newLen = THREE.MathUtils.clamp(offset.length() * factor, controls.minDistance, controls.maxDistance);
+      offset.setLength(newLen);
+      camera.position.copy(controls.target).add(offset);
+      controls.update();
+    }
+    document.getElementById('btn-zoom-in').addEventListener('click', () => zoomCamera(0.84));
+    document.getElementById('btn-zoom-out').addEventListener('click', () => zoomCamera(1.18));
+
+    const sliderAzimuth = document.getElementById('slider-azimuth');
+    sliderAzimuth.addEventListener('input', (e) => {
+      state.autoRotate = false;
+      updateRotateBtnUI();
+      turntableGroup.rotation.y = THREE.MathUtils.degToRad(parseFloat(e.target.value));
+    });
+
+    // Resize
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // --- Telemetry & Animation Loop ---
+    const clock = new THREE.Clock();
+
+    function describeAngle(deg) {
+      const d = ((deg % 360) + 360) % 360;
+      if (d < 22.5 || d >= 337.5) return `正面 (${d.toFixed(1)}°)`;
+      if (d < 67.5) return `3/4前右侧 (${d.toFixed(1)}°)`;
+      if (d < 112.5) return `右侧 (${d.toFixed(1)}°)`;
+      if (d < 157.5) return `3/4后右侧 (${d.toFixed(1)}°)`;
+      if (d < 202.5) return `背面 (${d.toFixed(1)}°)`;
+      if (d < 247.5) return `3/4后左侧 (${d.toFixed(1)}°)`;
+      if (d < 292.5) return `左侧 (${d.toFixed(1)}°)`;
+      return `3/4前左侧 (${d.toFixed(1)}°)`;
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+
+      if (state.autoRotate && state.rotateSpeed > 0) {
+        turntableGroup.rotation.y += dt * 0.65 * state.rotateSpeed;
+      }
+
+      controls.update();
+
+      // Calculate effective viewing angle
+      const camOffset = camera.position.clone().sub(controls.target);
+      const camAzimuth = Math.atan2(camOffset.x, camOffset.z);
+      const effectiveDeg = THREE.MathUtils.radToDeg(camAzimuth - turntableGroup.rotation.y);
+      const normDeg = ((effectiveDeg % 360) + 360) % 360;
+      document.getElementById('tel-angle').textContent = describeAngle(normDeg);
+
+      if (state.autoRotate) {
+        sliderAzimuth.value = Math.round(((THREE.MathUtils.radToDeg(turntableGroup.rotation.y) % 360) + 360) % 360);
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    animate();
+  </script>
+</body>
+</html>
