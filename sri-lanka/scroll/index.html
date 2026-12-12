@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#082226">
+  <meta name="robots" content="noindex,nofollow">
+  <title>锡兰漫游 · 一页通览 2027</title>
+  <link rel="stylesheet" href="scroll.css">
+  <script defer src="../trip.js"></script>
+  <script defer src="scroll.js"></script>
+</head>
+<body>
+  <div class="progress" aria-hidden="true"><i></i></div>
+  <header class="top">
+    <a class="brand" href="#top" aria-label="回到顶部">
+      <svg viewBox="0 0 56 48" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+        <circle cx="36" cy="24" r="9" fill="var(--gold)" stroke="none"/>
+        <path d="M5 36Q16 29 32 34T52 34M10 41Q17 37 30 40T46 40M19 32Q23 24 18 12M22 32Q25 22 18 12"/>
+        <path d="M18 12Q6 5 3 18Q10 12 18 12Q6 14 10 26Q11 20 18 12Q17 21 28 21Q24 15 18 12Q25 9 34 12Q26 3 18 12Q19 4 8 3Q16 8 18 12" fill="currentColor" stroke-width="1.3"/>
+      </svg>
+      锡兰漫游
+    </a>
+    <nav aria-label="页面导航">
+      <a href="#route">路线</a>
+      <a href="#days">行程</a>
+      <a href="#prep">准备</a>
+      <a href="#bookings">预订</a>
+      <a href="#tips">贴士</a>
+    </nav>
+    <a class="swap" href="../">交互导览</a>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <img class="hero-photo" src="../photos/sunset.webp" alt="" fetchpriority="high">
+      <div class="hero-shade"></div>
+      <div class="hero-copy">
+        <p class="autograph" lang="en">Family Trip</p>
+        <h1 lang="en">Sri Lanka</h1>
+        <p class="lead">九天八晚亲子之旅，一页看完整条海岸线。</p>
+        <a class="cta" href="#days">开始往下看</a>
+      </div>
+      <div class="hero-meta">
+        <span>2027.01.26 — 02.03</span>
+        <span>2 大 2 小</span>
+        <span>尼甘布 · 雅拉 · 加勒 · 希卡杜瓦</span>
+      </div>
+    </section>
+
+    <section class="route" id="route">
+      <div class="section-label">
+        <small>ROUTE</small>
+        <h2>路线通览</h2>
+        <p>从科伦坡机场南下，再沿海岸折返离境。</p>
+      </div>
+      <svg class="island" viewBox="0 0 390 310" role="img" aria-label="斯里兰卡南部环线示意">
+        <path class="land" d="M146 15l24 5 10 9 12 4 7 14 17 21 2 14 12 10-2 5 9 10 14 28 1 13 14 22 8 35-4 24-11 14-28 16-44 17-19 2-16-6-13-15-8-27-5-23-1-26-4-24-3-22 5-8-1-15 5-13-10-10 13 3 9-13 5-35 7-5 14-6-13-6-15 1z"/>
+        <text class="ocean" x="204" y="140">Sri Lanka</text>
+        <path class="trail" d="M130 194L124 178Q212 170 249 240Q198 277 156 274L138 250Q95 212 130 194"/>
+        <g><circle cx="124" cy="178" r="5"/><text x="93" y="167">尼甘布</text></g>
+        <g><circle cx="130" cy="194" r="5"/><text x="65" y="200">科伦坡机场</text></g>
+        <g><circle cx="249" cy="240" r="5"/><text x="282" y="246">雅拉</text></g>
+        <g><circle cx="156" cy="274" r="5"/><text x="156" y="298">加勒</text></g>
+        <g><circle cx="138" cy="250" r="5"/><text x="92" y="256">希卡杜瓦</text></g>
+      </svg>
+      <ol class="route-list" id="route-list"></ol>
+    </section>
+
+    <section class="days" id="days">
+      <div class="section-label sticky-label">
+        <small>DAILY ITINERARY</small>
+        <h2>每日行程</h2>
+        <p>顺着海岸线，一天一幕。</p>
+      </div>
+      <div id="day-stack"></div>
+    </section>
+
+    <section class="lists" id="prep">
+      <div class="section-label">
+        <small>BEFORE YOU GO</small>
+        <h2>行前清单</h2>
+        <p>按倒计时分批完成，勾选仅保存在本机。</p>
+      </div>
+      <div class="grid" id="checklist"></div>
+    </section>
+
+    <section class="lists alt" id="bookings">
+      <div class="section-label">
+        <small>RESERVATIONS</small>
+        <h2>预订确认</h2>
+        <p>航班、酒店与待办活动集中核对。</p>
+      </div>
+      <div class="grid" id="booking-list"></div>
+    </section>
+
+    <section class="tips" id="tips">
+      <div class="section-label">
+        <small>TRAVEL NOTES</small>
+        <h2>旅途贴士</h2>
+        <p>安全判断以现场海况、天气和官方公告为准。</p>
+      </div>
+      <div class="tip-grid" id="tip-list"></div>
+    </section>
+
+    <section class="credits" id="credits">
+      <div class="section-label">
+        <small>CREDITS</small>
+        <h2>摄影与素材</h2>
+      </div>
+      <p>照片来自 <a href="https://www.pexels.com/license/" target="_blank" rel="noopener noreferrer">Pexels</a>，经裁剪、调色和压缩。活动配图不代表实际航班、酒店或必然遇见的动物。</p>
+      <ul class="credit-list">
+        <li><a href="https://www.pexels.com/photo/29512125/" target="_blank" rel="noopener noreferrer">日落 · yellow Huang</a></li>
+        <li><a href="https://www.pexels.com/photo/33929221/" target="_blank" rel="noopener noreferrer">尼甘布 · Amod S Pallemulla</a></li>
+        <li><a href="https://www.pexels.com/photo/32326685/" target="_blank" rel="noopener noreferrer">公路 · Eslam Mohammed Abdelmaksoud</a></li>
+        <li><a href="https://www.pexels.com/photo/17281950/" target="_blank" rel="noopener noreferrer">雅拉 · Buwaneka Boralessa</a></li>
+        <li><a href="https://www.pexels.com/photo/32326662/" target="_blank" rel="noopener noreferrer">加勒街 · Eslam Mohammed Abdelmaksoud</a></li>
+        <li><a href="https://www.pexels.com/photo/38143956/" target="_blank" rel="noopener noreferrer">灯塔 · Ceylon Frames</a></li>
+        <li><a href="https://www.pexels.com/photo/11398745/" target="_blank" rel="noopener noreferrer">乌纳瓦图纳 · Atlantic Ambience</a></li>
+        <li><a href="https://www.pexels.com/photo/10256408/" target="_blank" rel="noopener noreferrer">希卡杜瓦 · Pradeep K Liyanage</a></li>
+        <li><a href="https://www.pexels.com/photo/17976451/" target="_blank" rel="noopener noreferrer">海龟示意 · Nathan J Hilton</a></li>
+        <li><a href="https://www.pexels.com/photo/1212060/" target="_blank" rel="noopener noreferrer">返程示意 · Tural Sadigli</a></li>
+      </ul>
+      <p class="fine">字体：Bodoni Moda、Oooh Baby、DM Sans（SIL OFL）。时间均为斯里兰卡当地时间。</p>
+      <a class="cta ghost" href="../">打开交互导览版</a>
+    </section>
+  </main>
+</body>
+</html>
