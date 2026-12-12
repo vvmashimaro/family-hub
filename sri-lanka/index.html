@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#082226">
+  <meta name="robots" content="noindex,nofollow">
+  <title>锡兰漫游 · 斯里兰卡亲子之旅 2027</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="trip.js"></script>
+  <script defer src="guide.js"></script>
+</head>
+<body>
+  <div class="scenery" aria-hidden="true">
+    <img class="current" src="photos/sunset.webp" fetchpriority="high" alt="">
+    <img src="photos/palms.webp" fetchpriority="low" alt="">
+    <img src="photos/fort.webp" fetchpriority="low" alt="">
+  </div>
+  <header>
+    <button class="brand" data-open="home" aria-label="锡兰漫游首页">
+      <svg viewBox="0 0 56 48" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+        <circle cx="36" cy="24" r="9" fill="var(--gold)" stroke="none"/>
+        <path d="M5 36Q16 29 32 34T52 34M10 41Q17 37 30 40T46 40M19 32Q23 24 18 12M22 32Q25 22 18 12"/>
+        <path d="M18 12Q6 5 3 18Q10 12 18 12Q6 14 10 26Q11 20 18 12Q17 21 28 21Q24 15 18 12Q25 9 34 12Q26 3 18 12Q19 4 8 3Q16 8 18 12" fill="currentColor" stroke-width="1.3"/>
+      </svg>
+      锡兰漫游
+    </button>
+    <nav id="nav" aria-label="旅行导览">
+      <button data-open="home" aria-current="page">行程概览</button>
+      <button data-open="day">每日行程</button>
+      <button data-open="checklist">行前清单</button>
+      <button data-open="bookings">预订确认</button>
+      <button data-open="tips">旅途贴士</button>
+    </nav>
+    <div class="tools">
+      <button class="circle" id="sound" aria-pressed="false" aria-label="海浪白噪音" title="海浪白噪音">
+        <span></span><span></span><span></span><span></span><span></span>
+      </button>
+      <button class="circle" id="fullscreen" data-icon="expand" title="全屏" aria-label="全屏"></button>
+      <button class="circle" id="menu" data-icon="menu" aria-label="导航菜单" aria-controls="nav" aria-expanded="false"></button>
+    </div>
+  </header>
+  <main>
+    <section class="hero" aria-labelledby="title">
+      <div class="intro">
+        <div class="autograph" lang="en">Family Trip
+          <svg viewBox="0 0 164 56" aria-hidden="true">
+            <path d="M2 45C54 56 92 13 67 10S44 69 138 15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="5 6" stroke-linecap="round"/>
+            <path d="m137 15-8-4 3-2 8 1 6-4-14-6 5-1 17 4 5-3q6-2 4 3l-6 5-4 16-4 3 1-15-8 4-4 8-3 1z" fill="currentColor" transform="translate(-2 4)"/>
+          </svg>
+        </div>
+        <h1 id="title" lang="en">Sri Lanka</h1>
+        <h2>斯里兰卡亲子之旅</h2>
+        <div class="facts">
+          <span data-icon="calendar">2027.01.26 — 02.03</span>
+          <span data-icon="sun">9 天 8 晚</span>
+          <span data-icon="people">2 大 2 小</span>
+        </div>
+        <div class="actions">
+          <button class="pill primary" data-day="0">开启旅程 <span data-icon="arrow"></span></button>
+          <button class="pill glass" data-open="map" data-icon="map">路线地图</button>
+        </div>
+      </div>
+      <div class="gallery">
+        <button id="caption" data-open="credits" title="查看摄影来源"></button>
+        <div id="slides" aria-label="选择封面">
+          <button aria-label="印度洋日落" aria-pressed="true"></button>
+          <button aria-label="海岸椰林" aria-pressed="false"></button>
+          <button aria-label="加勒古堡" aria-pressed="false"></button>
+        </div>
+      </div>
+    </section>
+    <section class="journey" aria-labelledby="daily">
+      <div class="section-head">
+        <h2 id="daily">每日行程</h2>
+        <span lang="en">DAILY ITINERARY</span>
+        <div class="controls">
+          <button class="circle" id="back" aria-label="向前浏览行程" data-icon="left" disabled></button>
+          <button class="circle" id="forward" aria-label="向后浏览行程" data-icon="right"></button>
+        </div>
+      </div>
+      <div class="rail"></div>
+    </section>
+  </main>
+  <dialog aria-labelledby="panel-title">
+    <button class="circle" id="close" data-icon="close" aria-label="关闭" autofocus></button>
+    <div class="sheet"></div>
+    <footer></footer>
+  </dialog>
+</body>
+</html>
