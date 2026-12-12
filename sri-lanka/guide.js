@@ -87,7 +87,7 @@ function openDay(i) {
       <ol class="timeline">${day.plan.map(([time, text]) => `
         <li><b>${time}</b><div>${text}</div></li>`).join('')}
       </ol>
-      ${hotel ? `<button class="hotel" data-open="bookings">${icon('bed')} ${hotel.hotel} ${icon('right')}</button>` : ''}
+      ${hotel ? `<button class="hotel" data-open="bookings" data-hotel="${bookings.indexOf(hotel)}">${icon('bed')} ${hotel.hotel} ${icon('right')}</button>` : ''}
       <aside><h3>${icon('heart')} 亲子提醒</h3>${day.note}</aside>
       <p class="fine">时间为斯里兰卡当地时间，航班以订单为准，车程为估算。</p>
     </div>`,
@@ -103,15 +103,15 @@ function heading(en, title) {
 function openMap() {
   reveal('map', `${heading('ROUTE MAP', '路线地图')}
     <div class="content">
-      <svg class="map" viewBox="0 0 390 310" role="img" aria-label="路线示意：从科伦坡机场至尼甘布，再经雅拉、加勒、希卡杜瓦返回机场">
+      <svg class="map" viewBox="0 0 390 310" role="group" aria-label="选择地点查看行程">
         <path class="island" d="M146 15l24 5 10 9 12 4 7 14 17 21 2 14 12 10-2 5 9 10 14 28 1 13 14 22 8 35-4 24-11 14-28 16-44 17-19 2-16-6-13-15-8-27-5-23-1-26-4-24-3-22 5-8-1-15 5-13-10-10 13 3 9-13 5-35 7-5 14-6-13-6-15 1z"/>
         <text class="ocean" x="204" y="140">Sri Lanka</text>
         <path class="trail" d="M130 194L124 178Q212 170 249 240Q198 277 156 274L138 250Q95 212 130 194"/>
-        <g><circle cx="124" cy="178" r="5"/><text x="93" y="167">尼甘布</text></g>
-        <g><circle cx="130" cy="194" r="5"/><text x="65" y="200">科伦坡机场</text></g>
-        <g><circle cx="249" cy="240" r="5"/><text x="282" y="246">雅拉</text></g>
-        <g><circle cx="156" cy="274" r="5"/><text x="156" y="298">加勒</text></g>
-        <g><circle cx="138" cy="250" r="5"/><text x="92" y="256">希卡杜瓦</text></g>
+        <g role="button" tabindex="0" data-day="0"><circle cx="124" cy="178" r="5"/><text x="93" y="167">尼甘布</text></g>
+        <g role="button" tabindex="0" data-day="1"><circle cx="249" cy="240" r="5"/><text x="282" y="246">雅拉</text></g>
+        <g role="button" tabindex="0" data-day="3"><circle cx="156" cy="274" r="5"/><text x="156" y="298">加勒</text></g>
+        <g role="button" tabindex="0" data-day="6"><circle cx="138" cy="250" r="5"/><text x="92" y="256">希卡杜瓦</text></g>
+        <g role="button" tabindex="0" data-day="8"><circle cx="130" cy="194" r="5"/><text x="65" y="200">科伦坡机场</text></g>
       </svg>
       <p class="fine">路线示意 · 2 位成人与 6 岁、8 岁的孩子同行</p>
       ${days.map((d, i) => `<button class="route" data-day="${i}"><small>${dayLabel(i)}</small>${d.route}${icon('right')}</button>`).join('')}
@@ -119,7 +119,7 @@ function openMap() {
 }
 
 // Store only local changes; the spreadsheet remains the default on another device.
-function openList(name) {
+function openList(name, hotelIndex) {
   const prep = name === 'checklist';
   const list = prep ? checklist : bookings;
   const key = `ceylon-2027:${name}`;
@@ -137,7 +137,13 @@ function openList(name) {
           ${item.hotel ? `<strong>${item.hotel}</strong>` : ''}
           <p>${item.detail}</p>
         </div>`).join('')}
-    </div>`);
+    </div>`, hotelIndex ? `<button class="pill" data-day="${selected}">${icon('left')} 返回当日行程</button>` : '');
+  if (hotelIndex) {
+    const hotel = sheet.querySelectorAll('.item')[hotelIndex];
+    hotel.tabIndex = -1;
+    hotel.focus();
+    hotel.scrollIntoView({ block: 'center' });
+  }
   const boxes = Array.from(sheet.querySelectorAll('input'));
   function progress() {
     const count = boxes.filter(box => box.checked).length;
@@ -194,7 +200,7 @@ $('#close').onclick = () => dialog.close();
 document.addEventListener('click', event => {
   if ($('#nav').classList.contains('show') && !event.target.closest('#menu')) toggleMenu(false);
   if (event.target === dialog && event.clientX < dialog.getBoundingClientRect().left) dialog.close();
-  const button = event.target.closest('button');
+  const button = event.target.closest('button, .map [data-day]');
   if (!button) return;
   const { open, day } = button.dataset;
   if (day !== undefined) openDay(Number(day));
@@ -208,16 +214,33 @@ document.addEventListener('click', event => {
   if (open === 'map') openMap();
   if (open === 'tips') openTips();
   if (open === 'credits') openCredits();
-  if (open === 'checklist' || open === 'bookings') openList(open);
+  if (open === 'checklist' || open === 'bookings') openList(open, button.dataset.hotel);
 });
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape') toggleMenu(false);
+  if (event.target.matches('.map [data-day]') && ['Enter', ' '].includes(event.key)) {
+    event.preventDefault();
+    openDay(Number(event.target.dataset.day));
+  }
   if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
   const delta = event.key === 'ArrowRight' ? 1 : -1;
   if (!dialog.open) {
     event.preventDefault();
     moveRail(delta);
   } else if (panel === 'day') openDay(selected + delta);
+});
+
+let swipe;
+sheet.addEventListener('touchstart', event => {
+  swipe = event.touches.length === 1 && panel === 'day' ? event.touches[0] : null;
+}, { passive: true });
+sheet.addEventListener('touchend', event => {
+  if (!swipe || panel !== 'day') return;
+  const end = event.changedTouches[0];
+  const dx = end.clientX - swipe.clientX;
+  const dy = end.clientY - swipe.clientY;
+  if (Math.abs(dx) > Math.max(65, Math.abs(dy) * 2)) openDay(selected - Math.sign(dx));
+  swipe = null;
 });
 
 const fullscreen = $('#fullscreen');

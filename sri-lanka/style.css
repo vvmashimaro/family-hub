@@ -80,6 +80,7 @@ button:not(:disabled):active { transform: scale(.96); }
   transform: scale(1.06);
   transition: opacity 1.1s, transform 15s ease;
 }
+.scenery img:first-child { object-position: 48% 22%; }
 .scenery img:last-child { object-position: 56% 43%; }
 .scenery .current { opacity: 1; transform: scale(1); animation: drift 22s ease-in-out infinite alternate; }
 .scenery::after {
@@ -164,13 +165,22 @@ main { flex: 1; display: flex; flex-direction: column; }
   top: .2em;
   transform: rotate(7deg);
   overflow: visible;
-  animation: trace 1.4s .3s var(--ease) both;
+}
+@supports (offset-path: path("M0 0L1 1")) {
+  .autograph path:first-child { animation: trace 1.6s .2s var(--ease) both; }
+  .autograph path:last-child {
+    offset-path: path("M2 45C54 56 92 13 67 10S44 69 138 15");
+    offset-anchor: 137px 15px;
+    offset-distance: 100%;
+    offset-rotate: auto 27deg;
+    animation: fly 1.6s .2s var(--ease) both;
+  }
 }
 h1 {
   font: 500 clamp(100px, min(11.4vw, 18vh), 230px)/1.04 Bodoni, "Times New Roman", serif;
   margin-left: -.035em;
-  letter-spacing: -.065em;
-  text-shadow: 0 5px 27px #14171522;
+  letter-spacing: -.04em;
+  text-shadow: 0 5px 27px #14171544;
 }
 .intro h2 {
   font-size: clamp(23px, min(2.2vw, 3.6vh), 45px);
@@ -209,7 +219,7 @@ h1 {
 }
 #caption { gap: 6px; text-shadow: 0 1px 6px #011b20; }
 #caption .icon { width: 16px; height: 16px; }
-#slides button { padding: 16px 3px; }
+#slides button { padding: 16px 3px; min-width: 26px; }
 #slides button::before {
   content: "";
   height: 3px;
@@ -253,7 +263,11 @@ h1 {
   padding: clamp(15px, 1.3vw, 26px);
   gap: 5px;
 }
-.card img { transition: transform .75s var(--ease); }
+.card img { transition: transform .75s var(--ease); animation: develop .8s var(--ease) backwards; }
+.card:nth-child(2) img { animation-delay: .08s; }
+.card:nth-child(3) img { animation-delay: .16s; }
+.card:nth-child(4) img { animation-delay: .24s; }
+.card:nth-child(n+5) img { animation-delay: .32s; }
 .card::after, .banner::after {
   content: "";
   background: linear-gradient(#05191c45, transparent 30%, #021315de);
@@ -342,6 +356,7 @@ footer .pill:not(.primary) { border: var(--line); }
 .progress { display: flex; gap: 18px; align-items: center; }
 progress { flex: 1; accent-color: var(--gold); height: 9px; }
 .item { padding: 18px 0; border-top: var(--line); }
+.item:focus { outline: none; background: #ffffff0d; }
 .item label { display: flex; gap: 9px; align-items: center; font-weight: 600; font-size: 16px; cursor: pointer; }
 input { accent-color: var(--gold); width: 19px; height: 19px; cursor: pointer; margin: 0; flex: none; }
 em { font-style: normal; color: var(--gold); font-size: 13px; white-space: nowrap; margin-left: auto; }
@@ -356,13 +371,17 @@ details p { padding: 6px 0 12px; }
 .island { fill: #305753; stroke: #70a49b; }
 .trail { fill: none; stroke: var(--gold); stroke-width: 2; stroke-dasharray: 5 4; animation: route 15s linear infinite; }
 .map text { fill: white; text-anchor: middle; }
+.map g { cursor: pointer; }
+.map g:hover text, .map g:focus text { fill: var(--gold); }
 .map .ocean { font: 22px Bodoni, serif; opacity: .7; }
 .map circle { fill: var(--gold); stroke: #95551c; }
 
 @keyframes arrive { from { opacity: 0; transform: translateY(18px); } }
 @keyframes drift { to { transform: scale(1.055); } }
 @keyframes waves { to { transform: scaleY(.35); } }
+@keyframes develop { from { opacity: .1; transform: scale(1.16); } }
 @keyframes trace { from { clip-path: inset(-20% 100% -20% 0); } to { clip-path: inset(-20% -10% -20% 0); } }
+@keyframes fly { from { offset-distance: 0; opacity: 0; } 20% { opacity: 1; } }
 @keyframes slide { from { transform: translateX(100%); } }
 @keyframes route { to { stroke-dashoffset: -180; } }
 @media (max-width: 960px) {
@@ -393,8 +412,8 @@ details p { padding: 6px 0 12px; }
   .tools, .controls { gap: 8px; }
   .circle, .controls .circle { width: 36px; height: 36px; }
   .circle svg { width: 17px; }
-  .scenery img { object-position: 60% center; }
-  .scenery::after { background: linear-gradient(#04181e8c, #05151a15 23%, #03171c7a 55%, #04181cf5), linear-gradient(90deg,#07181950,transparent); }
+  .scenery img:first-child { object-position: 50% center; }
+  .scenery::after { background: linear-gradient(#04181e8c, #05151a33 23%, #03171c7a 55%, #04181cf5), linear-gradient(90deg,#07181950,transparent); }
   .hero { padding: 50px var(--edge) 76px; }
   .autograph { font-size: 9.2vw; }
   h1 { font-size: 19vw; margin: .09em 0 0 -.04em; }
@@ -419,6 +438,9 @@ details p { padding: 6px 0 12px; }
   .actions { margin-top: 24px; }
   .gallery { bottom: 24px; }
   .card { height: 138px; }
+}
+@media (min-width: 701px) and (max-width: 800px) {
+  .hero { padding-bottom: 90px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
