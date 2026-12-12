@@ -195,10 +195,15 @@ function toggleMenu(open) {
   $('#menu').setAttribute('aria-expanded', open);
   $('#menu').innerHTML = icon(open ? 'close' : 'menu');
 }
-$('#menu').onclick = () => toggleMenu(!$('#nav').classList.contains('show'));
 $('#close').onclick = () => dialog.close();
 document.addEventListener('click', event => {
-  if ($('#nav').classList.contains('show') && !event.target.closest('#menu')) toggleMenu(false);
+  const menuOpen = $('#nav').classList.contains('show');
+  if (event.target.closest('#menu')) {
+    toggleMenu(!menuOpen);
+    if (!menuOpen) $('#nav button').focus();
+    return;
+  }
+  if (menuOpen) toggleMenu(false);
   if (event.target === dialog && event.clientX < dialog.getBoundingClientRect().left) dialog.close();
   const button = event.target.closest('button, .map [data-day]');
   if (!button) return;
