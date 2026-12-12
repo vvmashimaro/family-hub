@@ -206,6 +206,13 @@ h1 {
   font-size: 16px;
   letter-spacing: .04em;
   font-weight: 600;
+  text-decoration: none;
+  color: inherit;
+}
+a.pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .primary { background: var(--gold); color: #172320; gap: 18px; }
 .primary span { display: flex; }
